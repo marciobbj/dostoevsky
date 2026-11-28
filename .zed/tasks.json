@@ -199,6 +199,21 @@
     "tags": ["release"]
   },
   {
+    // Windows: scripts/msi.sh needs Git Bash, and WiX (~/.dotnet/tools) and cargo-about on PATH.
+    "label": "release: build Windows .msi",
+    "command": "PATH=\"$HOME/.dotnet/tools:$HOME/.cargo/bin:$PATH\" scripts/msi.sh",
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "shell": { "program": "C:\\Program Files\\Git\\bin\\bash.exe" },
+    "tags": ["release"]
+  },
+  {
+    "label": "release: build Windows .msi with the update check",
+    "command": "PATH=\"$HOME/.dotnet/tools:$HOME/.cargo/bin:$PATH\" UPDATES=1 scripts/msi.sh",
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "shell": { "program": "C:\\Program Files\\Git\\bin\\bash.exe" },
+    "tags": ["release"]
+  },
+  {
     "label": "release: open bundle folder",
     "command": "open target/bundle",
     "cwd": "$ZED_WORKTREE_ROOT",
