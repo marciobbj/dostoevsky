@@ -4,7 +4,7 @@
 # metadata inside. CI builds it on Ubuntu 22.04 (.github/workflows/ci.yml, release.yml).
 #
 #   scripts/appimage.sh              # target/bundle/Dostoevsky-<version>-x86_64.AppImage
-#   UPDATES=1 scripts/appimage.sh    # with the update check (updates.rs): the project's releases only
+#   UPDATES=1 scripts/appimage.sh    # with the update check (updates.rs): it offers Download; no self-update yet
 #
 # Needs GPUI's build libraries (ci.yml lists them), curl, and cargo-about for the third-party
 # licenses (cargo install cargo-about). No FUSE needed: appimagetool runs extracted.

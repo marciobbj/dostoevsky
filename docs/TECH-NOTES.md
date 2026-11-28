@@ -431,32 +431,79 @@ Latin and Cyrillic, left to right, so the text engine needed nothing.
   `CopyFinalMarkdown` and `ViewSource` stay, so keymaps that bind them keep working.
 
 
-## 14. Updates (the .dmg build, dsky-a8n.11)
+## 14. Updates (the .dmg and .msi builds)
 
-- **Only the project's own .dmg has it:** the `updates` cargo feature (`crates/app/src/updates.rs`),
-  which `scripts/bundle.sh` turns on only when the build is signed by the project's team
-  (`UPDATES_TEAM`). A fork's build, signed by someone else or not at all, never asks
-  dostoevsky.app; a fork with its own feed changes `URL` in `updates.rs` and `UPDATES_TEAM`. The App Store build is made without it and has no update code at
-  all (App Review 2.4.5); its build script fails if the binary names `version.json`. Plain
-  `cargo run` builds don't check either.
-- **Linux and Windows** (dsky-fbso.13, .14): the AppImage (`scripts/appimage.sh`) and the `.msi`
-  (`scripts/msi.sh`, `packaging/windows/dostoevsky.wxs`) have it when the release workflow builds
-  them (`UPDATES=1`; nothing to sign them by, so the workflow is what makes a build the project's).
-  The same `version.json` and the same line; there's no macOS to compare `min_macos` with, so it
-  doesn't hold them back, and Download opens the same release page, which has all three files.
-- **Opt-in:** the second launch asks once, with a quiet line at the foot of the window ("Check for
-  new versions once a day? Yes · No"); Preferences → General → *Check for updates* changes the
-  answer, and Dostoevsky → *Check for Updates…* works whatever it is.
-- **The request:** at most once a day (and looked at hourly while the app runs), a plain GET of
-  `https://dostoevsky.app/version.json` (no cookies, no identifiers), which the site's build writes
-  from the newest `vX.Y.Z` tag: `{"version", "url", "dmg", "min_macos"}`. A newer version that runs
-  on this macOS shows as a line in the status line's place, never over a status and never while
-  typing: *Dostoevsky 1.1.0 is available · Download · Skip*. Download opens the release page (no
-  Sparkle, nothing is installed for you); Skip hides that version until a newer one. A Homebrew
-  install (its `Caskroom/dostoevsky` exists) is told to `brew upgrade`.
-- **Kept in** `prefs.json` (`check_updates`: unset until answered) and `updates.json` (launches,
-  whether the question was asked, the last check, the skipped version). `DOSTOEVSKY_UPDATES_URL`
-  points the check elsewhere for testing.
+The app updates itself as most desktop apps do: it checks quietly, downloads in the background,
+checks what it downloaded, and installs it when the writer restarts or quits. Mockups and the
+decisions behind it: `internal/mockups/auto-update.html`.
+
+- **Which builds:** the `updates` cargo feature (`crates/app/src/updates.rs`, `crates/update`).
+  `scripts/bundle.sh` turns it on only for a build signed by the project's team (`UPDATES_TEAM`);
+  the release workflow builds the `.msi` with it (`UPDATES=1`; nothing to sign the `.msi` by yet,
+  so the workflow is what makes a build the project's). A fork's build, signed by someone else or
+  not at all, never asks dostoevsky.app; a fork with its own feed changes `FEED_URL`
+  (`crates/update/src/net.rs`), the key and team (`trust.rs`) and `UPDATES_TEAM`. The App Store
+  build has no update code at all (App Review 2.4.5); its build script fails if the binary names
+  `version.json`. Plain `cargo run` builds don't check. The AppImage built with `UPDATES=1` only
+  offers Download (its `Place` is always Download).
+- **On by default.** Preferences → General → *Update automatically* (`prefs.auto_update`); unset,
+  it follows 1.0.x's opt-in answer (`check_updates`): a writer who said no keeps it off. Off, the
+  app checks nothing by itself; *Check for Updates…* (the App menu; Help off the Mac) and *Check
+  Now* still check, download and offer Restart.
+- **The check:** 10 s after launch, then every 6 hours while it runs (1, 2, 4 h after a failure),
+  a GET of `https://dostoevsky.app/version.json` with no cookies or identifiers and a User-Agent of
+  `Dostoevsky/<version>`. `DOSTOEVSKY_UPDATES_URL` points it elsewhere.
+- **The feed:** `version.json` v2, written by `internal/scripts/build_site.sh` from the newest
+  release: v1's `version`, `url`, `dmg`, `min_macos` (1.0.x reads them and shows Download), plus
+  `notes` and one entry per system, `mac` and `windows`: `{url, size, sha256, sig, min_os}`.
+- **Trust:** `sig` is Ed25519 over `dostoevsky-update-v1\n<version>\n<system>\n<sha256>\n<size>\n`
+  (`crates/update/src/sign.rs`), so a signed file can't be offered as another version or to another
+  system. The public key is compiled in (`trust.rs`; several while one is being replaced); the
+  secret stays in the maintainer's Keychain (docs/RELEASE.md, "The release key"). Files and the
+  feed are https only. On the Mac the staged app must also pass `codesign --verify --deep --strict`
+  with the requirement *anchor apple generic, team PLT967TAS9, identifier app.dostoevsky.Dostoevsky*,
+  `spctl --assess` (notarized), and say the feed's version. Windows' `.msi` isn't Authenticode-signed
+  yet, so the Ed25519 signature is all that vouches for it.
+- **Download and stage** (on a thread): to `~/Library/Caches/app.dostoevsky.Dostoevsky/Updates/`
+  (Windows: `%LOCALAPPDATA%\Dostoevsky\Updates\`) through a `.part` file that a later try resumes
+  (`Range`). On the Mac the `.dmg` is mounted (`hdiutil attach -nobrowse -readonly`) and its app
+  copied with `ditto` to a hidden `.Dostoevsky-X.Y.Z.app` beside the installed one, so the swap stays
+  on one volume. Windows keeps the verified `.msi`. Then the update is *ready*.
+- **What the writer sees:** a line at the foot of the window, never while typing: *Dostoevsky 1.2.0
+  is ready · Restart to Update · What's New*; the menu item becomes *Restart to Update to 1.2.0*.
+  Progress (*Downloading Dostoevsky 1.2.0… 42%*) and answers show only when the writer asked.
+  After the update *Updated to 1.2.0 · What's New* shows for 12 s.
+- **Install:** *Restart to Update* quits the way Quit does (autosave saves; an unsaved new document
+  asks, and a Cancel leaves the update waiting), after writing `restart.json` (the windows' files
+  and project folders, which the next launch reopens if it comes within ten minutes). Any quit the
+  writer chose installs too, without reopening; on the Mac a quit macOS makes at logout or shutdown
+  doesn't (`quitting_by_choice`: only `main::quit` sets it), and it installs at the next quit. The app
+  hands the helper a job and goes: `dostoevsky --apply-update --pid … ` (`crates/update/src/helper.rs`),
+  which runs first thing in `main` (no window, no Dock icon, before the single-instance pipe),
+  waits for the app's process to end, and:
+  - **Mac:** the helper is the running binary itself. It swaps the staged and installed bundles in one
+    step (`renamex_np` with `RENAME_SWAP`), checks the installed bundle now says the new version (or
+    swaps back), re-registers it with Launch Services, opens it if restarting, and deletes the old one.
+  - **Windows:** the helper is a copy of the app in `Updates\helper\` (the installer replaces the
+    installed `.exe`). It runs `msiexec /i … /passive` (restarting) or `/qn` (quitting), retries while
+    another installation holds Windows Installer, and opens the app again. The `.msi` is per-user
+    with `MajorUpgrade`, so no administrator prompt; downloaded by the app, it has no mark of the web.
+    Windows Installer rolls back a failed install.
+  Each hand-over counts a try (`updates.json`); two for one version that didn't take, and the app
+  shows *Download* for it instead. The helper logs to `Updates/updates.log`.
+- **Where it can't install** (`update::place`): a Mac app run from a disk image or a translocated copy
+  shows *Move Dostoevsky to Applications to keep it up to date · Move · Not Now* when there's an update
+  (Move copies it to `/Applications` and reopens it there); an app it can't write to (installed by an
+  administrator), or a Windows copy the installer didn't put in `%LOCALAPPDATA%\Programs\Dostoevsky`,
+  shows *Dostoevsky 1.2.0 is available · Download · Not Now*, which opens the release page.
+- **Homebrew:** the cask says `auto_updates true`, so `brew upgrade` leaves a self-updating app alone.
+- **Kept in** `prefs.json` (`auto_update`, `check_updates`) and `updates.json` (the last check, failures
+  in a row, the version last launched, the ready update, tries).
+- **Tests:** `cargo test -p update` (feed, signatures, resumed downloads, jobs; on the Mac a real `.dmg`
+  staged and swapped); `scripts/e2e_update.sh` on the bundled app: a local feed signed with a
+  throwaway key (`DOSTOEVSKY_UPDATE_KEY`, only in `shots` builds, which also allow http), then
+  Restart to Update (installed and reopened), Quit (installed, nothing reopened), and a release signed
+  with another key (refused).
 
 
 ## 15. Themes (dsky-1vey)

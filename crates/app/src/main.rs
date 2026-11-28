@@ -517,7 +517,11 @@ fn register_actions(cx: &mut App) {
     app_action(cx, |_: &ShowSupport, cx| cx.open_url(about::SUPPORT));
     #[cfg(feature = "updates")]
     app_action(cx, |_: &CheckForUpdates, cx| updates::check_now(cx));
-    app_action(cx, |_: &Quit, cx| quit(cx));
+    #[cfg(feature = "updates")]
+    app_action(cx, |_: &RestartToUpdate, cx| updates::restart_to_update(cx));
+    app_action(cx, |_: &Quit, cx| {
+        quit(cx);
+    });
     app_action(cx, |_: &Hide, cx| cx.hide());
     app_action(cx, |_: &HideOthers, cx| cx.hide_other_apps());
     app_action(cx, |_: &ShowAll, cx| cx.unhide_other_apps());
@@ -609,7 +613,8 @@ fn open_most_recent(cx: &mut App) {
     }
 }
 
-fn quit(cx: &mut App) {
+/// Quit: each window has its say first. True if the app is quitting.
+fn quit(cx: &mut App) -> bool {
     let mut all_closed = true;
     for (w, ws) in workspaces(cx) {
         let ok = w
@@ -618,11 +623,18 @@ fn quit(cx: &mut App) {
         all_closed &= ok;
     }
     if all_closed {
+        updates::quitting_by_choice(true);
         cx.quit();
     }
+    all_closed
 }
 
 fn main() {
+    // `dostoevsky --apply-update …`: the helper installing an update once the app has quit.
+    #[cfg(feature = "updates")]
+    if let Some(code) = update::helper::main_if_helper() {
+        std::process::exit(code);
+    }
     platform::attach_console();
     // Off the Mac every launch is a process: a later one hands its paths to the first and goes
     // (dsky-fbso.20). A scripted run is always its own.
@@ -716,7 +728,16 @@ fn main() {
         for p in &finder {
             open_path(p.clone(), cx);
         }
-        if args.is_empty() && finder.is_empty() && recovered == 0 {
+        // Restart to Update: the windows it closed.
+        let reopen = updates::take_reopen();
+        if args.is_empty() && finder.is_empty() && !reopen.is_empty() {
+            for p in reopen {
+                open_path(p, cx);
+            }
+            if workspaces(cx).is_empty() {
+                open_last_or_blank(cx);
+            }
+        } else if args.is_empty() && finder.is_empty() && recovered == 0 {
             open_last_or_blank(cx);
         } else {
             for p in args {
@@ -727,8 +748,9 @@ fn main() {
             cx.activate(true);
         }
         spell::Spelling::init_after_launch(cx);
+        // A scripted run updates only against a test feed (scripts/e2e_update.sh).
         #[cfg(feature = "updates")]
-        if !scripted() {
+        if !scripted() || std::env::var_os("DOSTOEVSKY_UPDATES_URL").is_some() {
             updates::launched(cx);
         }
     });

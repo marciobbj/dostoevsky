@@ -14,6 +14,8 @@ cask "dostoevsky" do
     strategy :github_latest
   end
 
+  # The app updates itself (TECH-NOTES §14), so `brew upgrade` leaves it alone.
+  auto_updates true
   depends_on macos: :ventura
 
   app "Dostoevsky.app"
@@ -21,6 +23,7 @@ cask "dostoevsky" do
   # Only the .dmg build's own data. A sandboxed build's container isn't Homebrew's to remove.
   zap trash: [
     "~/Library/Application Support/Dostoevsky",
+    "~/Library/Caches/app.dostoevsky.Dostoevsky",
     "~/Library/Saved Application State/app.dostoevsky.Dostoevsky.savedState",
   ]
 end

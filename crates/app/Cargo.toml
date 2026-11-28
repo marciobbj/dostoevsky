@@ -33,8 +33,8 @@ smol = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # Export's preview pages (RenderImage frames); PNG only for the dev screenshots.
 image = { version = "0.25", default-features = false }
-# The .dmg build's update check (updates.rs); the same ureq the AI client uses.
-ureq = { version = "3", default-features = false, features = ["rustls"], optional = true }
+# Automatic updates in the .dmg and .msi builds (updates.rs, crates/update).
+update = { path = "../update", optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
@@ -90,9 +90,11 @@ winresource = "0.1"
 
 [features]
 # Scripted screenshots for development: DOSTOEVSKY_SCRIPT=steps.jsonl (see src/shots.rs).
-shots = ["gpui-kit/test-support", "image/png"]
-# The .dmg build checks dostoevsky.app/version.json (updates.rs); the App Store build leaves it out.
-updates = ["dep:ureq"]
+# Its builds also take a test update key (DOSTOEVSKY_UPDATE_KEY), for scripts/e2e_update.sh.
+shots = ["gpui-kit/test-support", "image/png", "update?/test-key"]
+# The .dmg and .msi builds update themselves from dostoevsky.app/version.json (updates.rs); the App
+# Store build leaves it out.
+updates = ["dep:update"]
 
 [dev-dependencies]
 gpui-kit = { version = "=0.8.0", default-features = false, features = ["assets", "test-support"] }

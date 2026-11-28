@@ -1,7 +1,7 @@
 # Manual only: Actions → Release → Run workflow, with a vX.Y.Z tag that's already pushed → a
 # universal .dmg signed with the Developer ID, notarized and stapled, attached to a draft GitHub
 # Release (dsky-a8n.10, docs/RELEASE.md §4 and §5), and beside it the Windows .msi (dsky-fbso.14),
-# with the update check. Look the draft over, then publish it; the Homebrew cask for that .dmg is
+# updating itself. Look the draft over, then publish it; the Homebrew cask for that .dmg is
 # in the run's summary. The .dmg is usually built locally (docs/RELEASE.md §4): then run this with
 # "Only Windows" once the release exists, and it adds the .msi to it. Pushing a tag runs nothing.
 # The Linux AppImage (scripts/appimage.sh) isn't released yet: ci.yml builds and tries it until it is.
@@ -156,7 +156,7 @@ jobs:
           dotnet tool install --global wix --version 5.0.2
           echo "$USERPROFILE/.dotnet/tools" >> "$GITHUB_PATH"
 
-      - name: The .msi, with the update check (not signed yet)
+      - name: The .msi, updating itself (not signed yet)
         run: UPDATES=1 scripts/msi.sh
 
       - name: Attach it to the draft release

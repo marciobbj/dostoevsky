@@ -148,6 +148,7 @@ actions!(
         CreateThemeSheet,
         About,
         CheckForUpdates,
+        RestartToUpdate,
         Minimize,
         Zoom,
         ToggleFullScreen,
@@ -830,7 +831,7 @@ pub fn menus(recent: &[std::path::PathBuf], prefs: &Prefs, project: Option<crate
         let mut help_items = help_items;
         help_items.push(MenuItem::separator());
         #[cfg(feature = "updates")]
-        help_items.push(MenuItem::action(tr!("Check for Updates…"), CheckForUpdates));
+        help_items.push(crate::updates::menu_item());
         help_items.push(MenuItem::action(tr!("About Dostoevsky"), About));
         return vec![
             Menu::new(file).items(file_items),
@@ -843,7 +844,7 @@ pub fn menus(recent: &[std::path::PathBuf], prefs: &Prefs, project: Option<crate
     let [app, file, edit, alternatives, view, window, help] = titles[..] else { unreachable!("seven menus on the Mac") };
     let mut app_items = vec![MenuItem::action(tr!("About Dostoevsky"), About)];
     #[cfg(feature = "updates")]
-    app_items.push(MenuItem::action(tr!("Check for Updates…"), CheckForUpdates));
+    app_items.push(crate::updates::menu_item());
     app_items.push(MenuItem::separator());
     vec![
         Menu::new(app).items(app_items.into_iter().chain([

@@ -317,8 +317,10 @@ pub struct Prefs {
     /// A language code (`ru`, `pt-BR`); `None` follows macOS.
     pub language: Option<String>,
     pub welcome_shown: bool,
-    /// The .dmg build's daily update check; `None` until the writer answers (updates.rs).
+    /// The old opt-in daily check's answer (1.0.x): a "no" keeps automatic updates off.
     pub check_updates: Option<bool>,
+    /// Automatic updates in the .dmg and .msi builds (updates.rs); `None` follows `check_updates`.
+    pub auto_update: Option<bool>,
     /// What each mode had open when it was left, put back when you come back to it.
     pub panels: ModePanels,
     /// Which side each panel tab lives on, in header order: one layout for every window.
@@ -455,6 +457,7 @@ impl Default for Prefs {
             language: None,
             welcome_shown: false,
             check_updates: None,
+            auto_update: None,
             panels: ModePanels::default(),
             panel_tabs: Default::default(),
         }
@@ -464,6 +467,12 @@ impl Default for Prefs {
 impl Global for Prefs {}
 
 impl Prefs {
+    /// Automatic updates: on unless switched off, or the writer said no to 1.0.x's daily check.
+    #[cfg_attr(not(feature = "updates"), allow(dead_code))]
+    pub fn updates_on(&self) -> bool {
+        self.auto_update.unwrap_or(self.check_updates != Some(false))
+    }
+
     pub fn path() -> Option<PathBuf> {
         crate::files::support_dir().map(|d| d.join("prefs.json"))
     }

@@ -962,11 +962,13 @@ impl Workspace {
             .into_any_element(),
             #[cfg(feature = "updates")]
             row(
-                tr!("Check for updates"),
-                Some(tr!("once a day")),
-                toggle_with("check-updates", p.check_updates == Some(true), crate::updates::set_enabled),
+                tr!("Update automatically"),
+                Some(tr!("downloads in the background, installs when you restart")),
+                toggle_with("auto-update", p.updates_on(), crate::updates::set_enabled),
             )
             .into_any_element(),
+            #[cfg(feature = "updates")]
+            row(tr!("Version {version}", version = env!("CARGO_PKG_VERSION")), None, crate::updates::status_control(cx)).into_any_element(),
             heading(tr!("KEYBOARD")),
             row(tr!("Tap {shift} to select", shift = crate::os_text::key("⇧")), Some(tr!("word, sentence, paragraph")), toggle("tap-shift", p.tap_shift, |p, v| p.tap_shift = v)).into_any_element(),
             row(

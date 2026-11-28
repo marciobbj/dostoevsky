@@ -56,6 +56,7 @@ jobs:
         run: |
           cargo clippy --locked --all-targets -- -D warnings
           cargo clippy --locked -p dostoevsky --features shots -- -D warnings
+          cargo clippy --locked -p dostoevsky -p update --all-targets --features dostoevsky/updates,dostoevsky/shots -- -D warnings
 
       - name: Tests (unit, behaviour, property, headless app)
         run: cargo test --locked --workspace
@@ -86,6 +87,7 @@ jobs:
         run: |
           cargo clippy --locked --all-targets -- -D warnings
           cargo clippy --locked -p dostoevsky --features shots -- -D warnings
+          cargo clippy --locked -p dostoevsky -p update --all-targets --features dostoevsky/updates,dostoevsky/shots -- -D warnings
 
       - name: Tests (unit, behaviour, property, headless app)
         run: cargo test --locked --workspace --no-fail-fast
@@ -223,6 +225,7 @@ jobs:
         run: |
           cargo clippy --all-targets -- -D warnings
           cargo clippy -p dostoevsky --features shots -- -D warnings
+          cargo clippy -p dostoevsky -p update --all-targets --features dostoevsky/updates,dostoevsky/shots -- -D warnings
 
       - name: Tests (unit, behaviour, property, headless app)
         run: cargo test --workspace
@@ -234,6 +237,11 @@ jobs:
         env:
           E2E_SCRATCH: target/e2e/scratch
         run: scripts/e2e_bundle.sh
+
+      - name: A real update, installed by the helper (TECH-NOTES §14)
+        env:
+          E2E_SCRATCH: target/e2e/update-scratch
+        run: scripts/e2e_update.sh
 
       - name: E2E logs
         if: failure()

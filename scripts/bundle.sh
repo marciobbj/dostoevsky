@@ -13,8 +13,8 @@
 # Put the key at target/secrets/AuthKey_<NOTARY_KEY_ID>.p8; target/ is ignored.
 # ARCHS="aarch64" builds one architecture only.
 #
-# The .dmg build signed by the project's team checks for updates (the `updates` feature,
-# crates/app/src/updates.rs; see UPDATES_TEAM below).
+# The .dmg build signed by the project's team updates itself (the `updates` feature,
+# crates/app/src/updates.rs, crates/update; see UPDATES_TEAM below).
 #
 # For tests (scripts/e2e_bundle.sh): FEATURES=shots builds the scripted driver in,
 # BUNDLE_ID gives the app another identifier (its own recent files),
@@ -23,10 +23,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 ARCHS="${ARCHS:-aarch64 x86_64}"
-# Only a build signed by the project's own team checks dostoevsky.app for updates (updates.rs): a
+# Only a build signed by the project's own team updates itself from dostoevsky.app (updates.rs): a
 # fork signed by anyone else, or an unsigned build, asks nobody, so its writers aren't sent to this
-# project's releases. A fork with its own feed points URL in crates/app/src/updates.rs at it and
-# puts its team ID here.
+# project's releases. A fork with its own feed points FEED_URL in crates/update/src/net.rs at it,
+# puts its key and team in crates/update/src/trust.rs, and its team ID here.
 UPDATES_TEAM=PLT967TAS9
 case "${SIGN_IDENTITY:-}" in
   *"($UPDATES_TEAM)") FEATURES="updates${FEATURES:+,$FEATURES}" ;;

@@ -3,7 +3,7 @@
 # it installs. Run in Git Bash on Windows (CI: .github/workflows/ci.yml, release.yml).
 #
 #   scripts/msi.sh              # target/bundle/Dostoevsky-<version>-x64.msi
-#   UPDATES=1 scripts/msi.sh    # with the update check (updates.rs): the project's releases only
+#   UPDATES=1 scripts/msi.sh    # updating itself (updates.rs, crates/update): the project's releases only
 #
 # Needs WiX 5 (dotnet tool install --global wix --version 5.0.2) and cargo-about for the
 # third-party licenses (cargo install cargo-about). Not signed yet: Windows shows its unknown

@@ -8,17 +8,17 @@ Dostoevsky ships in these places from the same commit and the same version numbe
 
 | Channel | Built by | How writers update |
 |---|---|---|
-| GitHub Release (`.dmg`, Windows `.msi`) | `scripts/bundle.sh` for the `.dmg`, or the release workflow run by hand for both (`scripts/msi.sh`, on GitHub's Windows runner) | the app's update notice (opt-in), then Download |
-| Homebrew (`meroving/tap`) | `scripts/cask.sh` from that `.dmg` | `brew upgrade` (the notice says so) |
+| GitHub Release (`.dmg`, Windows `.msi`) | `scripts/bundle.sh` for the `.dmg`, or the release workflow run by hand for both (`scripts/msi.sh`, on GitHub's Windows runner) | the app updates itself: downloads in the background, installs at Restart to Update or the next quit (1.0.x: its notice, then Download) |
+| Homebrew (`meroving/tap`) | `scripts/cask.sh` from that `.dmg` | the app updates itself (the cask says `auto_updates true`) |
 | Mac App Store | the maintainers' sandboxed build, uploaded to App Store Connect | the App Store |
 
 The Linux AppImage (`scripts/appimage.sh`) is built and tried by CI but not released yet.
 
-**Only the GitHub Release's files check for updates.** It's the `updates` cargo feature (TECH-NOTES §14), which
+**Only the GitHub Release's files update themselves.** It's the `updates` cargo feature (TECH-NOTES §14), which
 `scripts/bundle.sh` turns on for a build signed by the project's team (`UPDATES_TEAM`), so forks
 don't ask dostoevsky.app; the `.msi` gets it from the release workflow (`UPDATES=1`), and a build
-by hand has none. Both read the same `version.json`, so a version is announced once its release
-has both files. The App Store build is made without it, so it has no update code at
+by hand has none. Both read the same `version.json`, which carries each file's checksum and a
+signature by the release key (below), so a version goes out once its release has both files. The App Store build is made without it, so it has no update code at
 all: App Review 2.4.5 forbids an app from updating itself or sending people elsewhere for new
 versions. Its build fails if the update URL turns up in the binary.
 
@@ -36,10 +36,11 @@ versions. Its build fails if the update URL turns up in the binary.
    the release that's there. The `.msi` isn't signed yet, so Windows warns about an unknown
    publisher until there's a code-signing certificate.
 4. **Homebrew.** Update the tap's cask (§5).
-5. **The update notice, last.** Deploy the landing page (§5): its `version.json` is what tells
-   `.dmg` writers about the new version, within a day. Until it's deployed nobody is told, so the
-   `.dmg` can be published early and announced when ready. The release page must be public by then
-   (the notice's Download opens it).
+5. **The update, last.** Build and deploy the landing page (§5) on the Mac that holds the release
+   key: `build_site.sh` downloads the release's `.dmg` and `.msi`, signs them, and writes
+   `version.json`, which is what updates every running copy within six hours. Until it's deployed
+   nobody gets the version, so the files can be published early and sent out when ready. The release
+   page must be public by then (What's New and Download open it).
 
 ## 1. Quality gates
 
@@ -49,6 +50,7 @@ versions. Its build fails if the update URL turns up in the binary.
 - [ ] `PROPTEST_CASES=20000 cargo test --release -p doc-format` (round trip, escaping, anchoring)
 - [ ] `scripts/run_flows.sh` — all seven PRD §7 flows report `ok`; skim `target/flows/*.png`
 - [ ] `scripts/e2e_bundle.sh` — every check `ok` or `known`; each `known` names an open bead
+- [ ] `scripts/e2e_update.sh` — a real update installs at Restart and at Quit; another key's is refused
 - [ ] Performance (NFR-1): `DOSTOEVSKY_PERF=1 cargo run --release -p dostoevsky <20k-word file>`;
       typing stays under 8 ms per keystroke (replace + layout), cycling likewise
 - [ ] `cargo run --release -p doc-format --example bench_format`: 100k-word load < 300 ms
@@ -97,8 +99,8 @@ NOTARY_KEY_ID=<KEY_ID> NOTARY_ISSUER=<ISSUER_ID> scripts/bundle.sh
 - [ ] `lipo -archs target/bundle/Dostoevsky.app/Contents/MacOS/dostoevsky` → `x86_64 arm64`
 - [ ] `spctl --assess -vv target/bundle/Dostoevsky.app` → accepted, source=Notarized Developer ID
 - [ ] Fresh macOS 13 VM: the .dmg opens without Gatekeeper warnings; app makes no network
-      requests (Little Snitch or `nettop`, NFR-4) except the update check, and that only after
-      the writer said yes to it (TECH-NOTES §14)
+      requests (Little Snitch or `nettop`, NFR-4) except the update check (dostoevsky.app, ~10 s
+      after launch) and, when there's a newer version, its download from GitHub (TECH-NOTES §14)
 - [ ] Tag `vX.Y.Z` and push it, then `gh release create` with the .dmg (or run the release
       workflow, which attaches it to a draft); release notes list format changes (there should be
       none), publish
@@ -123,6 +125,26 @@ The `.dmg` on the GitHub Release is the file every other channel points at.
       Writers install with `brew install meroving/tap/dostoevsky` (naming the tap in full trusts
       it) and update with `brew upgrade`. Once the repository meets Homebrew's notability rules,
       submit the cask to `homebrew/homebrew-cask` and retire the tap.
-- [ ] **The update notice.** The landing page's build writes `version.json` from the newest `v*` tag,
-      and its deploy publishes it. The `.dmg` build's update check reads it, so deploy only after
-      the release is published (its links lead to the release page).
+- [ ] **The update.** The landing page's build (`internal/scripts/build_site.sh`) writes
+      `version.json` from the newest `v*` tag: it downloads that release's `.dmg` and `.msi`, and the
+      `sign` example (`crates/update/examples/sign.rs`) adds each one's size, SHA-256 and signature by
+      the release key from the login Keychain. Its deploy publishes it, and every copy that updates
+      itself installs it, so deploy only after the release is published and its files are final:
+      replacing a file on the release afterwards breaks its checksum, and the apps refuse it until
+      the site is built again.
+
+### The release key
+
+Updates are signed with an Ed25519 key (TECH-NOTES §14). Its public half is compiled into the app
+(`crates/update/src/trust.rs`); the secret is in the maintainer's login Keychain as
+`dostoevsky-update-signing`, and nowhere else but its offline backup. It never goes to CI.
+
+- **Back it up** once, into a password manager:
+  `security find-generic-password -s dostoevsky-update-signing -w`. Without it no new version can
+  reach the apps that are out there except by a manual download.
+- **On another Mac:** `security add-generic-password -s dostoevsky-update-signing -a ed25519 -w <hex>`.
+- **If it leaks or is lost:** make a new one (`cargo run -p update --example keygen`, after deleting
+  the old entry), add its public half to `RELEASE_KEYS` *beside* the old one and release; sign the
+  releases after that with the new key, and drop the old one from `RELEASE_KEYS` a release later.
+  With the old key lost, apps that know only it refuse the next release's file and show its
+  *Download* line instead, which leads to the release page.

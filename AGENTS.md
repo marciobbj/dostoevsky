@@ -21,6 +21,7 @@ OPENROUTER_API_KEY=… cargo run -p ai --example eval                        # r
 OPENROUTER_API_KEY=… cargo run -p ai --example word_versions               # Word choice alternatives, old ask vs new, judged blind (~$0.10)
 scripts/run_flows.sh [flow…]                 # PRD §7 flows against the real app → target/flows/*.png
 scripts/e2e_bundle.sh                        # bundled .app via LaunchServices: save, recent, folder, kill -9, FSEvents
+scripts/e2e_update.sh                        # a real update: local signed feed → Restart to Update / Quit → helper swaps the .app
 scripts/check_private_api.sh target/release/dostoevsky   # no private Apple API in the binary (vendor/gpui-pre-macos)
 cargo test -p gpui-pre-windows right_to_left # Windows: Hebrew and Arabic not mirrored (vendor/gpui-pre-windows, PATCHES.md)
 cargo test -p gpui-pre-windows us_keys       # Windows: shortcuts in non-Latin keyboard layouts (vendor/gpui-pre-windows, PATCHES.md)
@@ -62,6 +63,9 @@ The product spec and decision records are maintained separately and aren't publi
 - `crates/ai`: v2 AI with no UI (TECH-NOTES §11): one OpenAI-compatible Chat Completions client
   (ureq, blocking, SSE), services and models, prompts for ideas / Lab passes / trims, anchoring
   replies to numbered sentences, keys in the Keychain (Secret Service / Credential Manager off the Mac; `DOSTOEVSKY_SECRETS=memory` in tests), OpenRouter PKCE.
+- `crates/update`: automatic updates with no UI (TECH-NOTES §14): `version.json`, resumable
+  downloads, the Ed25519 release key, the Mac's staged .dmg app and one-step swap, Windows' msiexec,
+  and the helper (`dostoevsky --apply-update`) that installs once the app has quit.
 - `crates/app` (binary `dostoevsky`, gpui-kit 0.8): `view.rs` is the custom text element
   (`TextView` + `PageElement`) used for the page, Overflow notes and fields; `workspace.rs`
   is the window; `title_bar.rs` is its title bar off the Mac (Windows' caption buttons, Linux's client-side frame, a first window inside the work area) and `menu_bar.rs` the menus drawn in it there; `panels.rs` (which side each panel tab lives on, dragging tabs between the headers, what a side shows), `sidebar.rs`, `overflow.rs` (the Drawer panel; `drawer.rs` keeps a project's drawer), `context_menu.rs`, `panel_foot.rs` (the left panel's foot: Open, Save, Finder, Settings; the Project tab with no project), `sheets.rs` (source view,
@@ -80,8 +84,9 @@ The product spec and decision records are maintained separately and aren't publi
   Themes (TECH-NOTES §15, docs/THEMES.md): `theme.rs` (tokens, theme pairs, seed derivation,
   `Themes/` files), `theme_ui.rs` (the Theme row in Preferences → General, the New / Edit theme
   sheet), `theme_import.rs` (Dostoevsky and VS Code theme files; no UI).
-  `updates.rs` is the .dmg build's opt-in update check (`--features updates`, which `scripts/bundle.sh`
-  turns on; the App Store build has none; TECH-NOTES §14).
+  `updates.rs` is the .dmg and .msi builds' automatic updates: checks, the ready line, Restart to Update,
+  install at quit (`--features updates`, which `scripts/bundle.sh` and the release workflow turn on; the
+  App Store build has none; TECH-NOTES §14).
 
 ## Conventions & Patterns
 
