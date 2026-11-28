@@ -150,6 +150,16 @@ pub(crate) fn get_keystroke_key(
     scan_code: u32,
     modifiers: &mut Modifiers,
 ) -> Option<String> {
+    // dostoevsky patch: with Ctrl, Alt or Win held, a key whose character in the current
+    // layout isn't ASCII (Russian's "б" on the comma key, "ы" on S) is named by the US
+    // layout's key in that place, so ctrl-, and ctrl-s match their bindings in any layout,
+    // as the Mac's command layout does.
+    if (modifiers.control || modifiers.alt || modifiers.platform)
+        && get_key_from_vkey(vkey).is_none_or(|key| !key.is_ascii())
+        && let Some(key) = us_keystroke_key(vkey, modifiers)
+    {
+        return Some(key);
+    }
     if modifiers.shift && need_to_convert_to_shifted_key(vkey) {
         get_shifted_key(vkey, scan_code).inspect(|_| {
             modifiers.shift = false;
@@ -287,6 +297,45 @@ fn get_vkey_from_key_with_us_layout(key: &str) -> Option<(u16, bool)> {
     }
 }
 
+/// dostoevsky patch: the key a US layout has at `vkey`, as `get_keystroke_key` names it there:
+/// letters lowercase (Shift stays a modifier); digits and punctuation with Shift become the
+/// shifted character and Shift is dropped.
+fn us_keystroke_key(vkey: VIRTUAL_KEY, modifiers: &mut Modifiers) -> Option<String> {
+    if (u16::from(b'A')..=u16::from(b'Z')).contains(&vkey.0) {
+        return Some(char::from(vkey.0 as u8).to_ascii_lowercase().to_string());
+    }
+    let (plain, shifted) = match vkey {
+        VK_OEM_3 => ("`", "~"),
+        VK_1 => ("1", "!"),
+        VK_2 => ("2", "@"),
+        VK_3 => ("3", "#"),
+        VK_4 => ("4", "$"),
+        VK_5 => ("5", "%"),
+        VK_6 => ("6", "^"),
+        VK_7 => ("7", "&"),
+        VK_8 => ("8", "*"),
+        VK_9 => ("9", "("),
+        VK_0 => ("0", ")"),
+        VK_OEM_MINUS => ("-", "_"),
+        VK_OEM_PLUS => ("=", "+"),
+        VK_OEM_4 => ("[", "{"),
+        VK_OEM_6 => ("]", "}"),
+        VK_OEM_5 => ("\\", "|"),
+        VK_OEM_1 => (";", ":"),
+        VK_OEM_7 => ("'", "\""),
+        VK_OEM_COMMA => (",", "<"),
+        VK_OEM_PERIOD => (".", ">"),
+        VK_OEM_2 => ("/", "?"),
+        _ => return None,
+    };
+    Some(if modifiers.shift {
+        modifiers.shift = false;
+        shifted.to_string()
+    } else {
+        plain.to_string()
+    })
+}
+
 const CANDIDATE_VKEYS: &[VIRTUAL_KEY] = &[
     VK_OEM_3,
     VK_OEM_MINUS,
@@ -318,6 +367,26 @@ const CANDIDATE_VKEYS: &[VIRTUAL_KEY] = &[
 mod tests {
     use crate::WindowsKeyboardMapper;
     use gpui::{Keystroke, Modifiers, PlatformKeyboardMapper};
+
+    #[test]
+    fn us_keys_name_keys_in_any_layout() {
+        use super::us_keystroke_key;
+        use windows::Win32::UI::Input::KeyboardAndMouse::{VK_OEM_COMMA, VK_S, VK_SPACE};
+
+        let mut plain = Modifiers::control();
+        assert_eq!(us_keystroke_key(VK_OEM_COMMA, &mut plain).as_deref(), Some(","));
+        assert_eq!(plain, Modifiers::control());
+
+        let mut shifted = Modifiers::control_shift();
+        assert_eq!(us_keystroke_key(VK_OEM_COMMA, &mut shifted).as_deref(), Some("<"));
+        assert_eq!(shifted, Modifiers::control());
+
+        let mut letter = Modifiers::control_shift();
+        assert_eq!(us_keystroke_key(VK_S, &mut letter).as_deref(), Some("s"));
+        assert_eq!(letter, Modifiers::control_shift());
+
+        assert_eq!(us_keystroke_key(VK_SPACE, &mut Modifiers::control()), None);
+    }
 
     #[test]
     fn test_keyboard_mapper() {

@@ -23,6 +23,7 @@ scripts/run_flows.sh [flow…]                 # PRD §7 flows against the real 
 scripts/e2e_bundle.sh                        # bundled .app via LaunchServices: save, recent, folder, kill -9, FSEvents
 scripts/check_private_api.sh target/release/dostoevsky   # no private Apple API in the binary (vendor/gpui-pre-macos)
 cargo test -p gpui-pre-windows right_to_left # Windows: Hebrew and Arabic not mirrored (vendor/gpui-pre-windows, PATCHES.md)
+cargo test -p gpui-pre-windows us_keys       # Windows: shortcuts in non-Latin keyboard layouts (vendor/gpui-pre-windows, PATCHES.md)
 DOSTOEVSKY_PERF=1 cargo run --release -p dostoevsky big.md                 # per-keystroke timings
 scripts/bundle.sh                            # universal Dostoevsky.app + .dmg (see docs/RELEASE.md)
 scripts/appimage.sh                          # Linux: target/bundle/Dostoevsky-X.Y.Z-x86_64.AppImage (on Linux; CI's appimage job)
