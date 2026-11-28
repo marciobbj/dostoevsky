@@ -549,17 +549,8 @@ impl Reader {
                 ),
                 _ => return None,
             };
-            // A version without the words has no text: its cut is planted in it.
-            if text.is_empty() && !(without && i > 0) {
-                // The model has no empty variants; an empty active one can't be anchored.
-                if i == active {
-                    return None;
-                }
-                if i < active {
-                    active -= 1;
-                }
-                continue;
-            }
+            // An empty one stays until every record is read (`prune_empty_variants`): a group in
+            // it, showing its version without the words, leaves it no text of its own.
             if !extra.is_empty() {
                 variant_fields.push((text.clone(), extra));
             }
@@ -617,7 +608,69 @@ impl Reader {
         }
     }
 
+    /// The model has no empty variants, so an empty one in the file goes, and a record whose
+    /// active one is empty can't be anchored: it's kept as is. Not when something is nested in
+    /// it, though: a group showing its version without the words, alone in its parent's variant,
+    /// leaves that variant no text in the file. (A version without the words is empty itself:
+    /// its cut is planted in it.) The records in later variants move down one each time.
+    fn prune_empty_variants(&mut self) {
+        let mut i = 0;
+        while i < self.alts.len() {
+            let id = self.alts[i].id.clone();
+            let mut malformed = false;
+            for k in (0..self.alts[i].variants.len()).rev() {
+                let (text, _, without) = &self.alts[i].variants[k];
+                if !text.is_empty() || *without || self.nests_in(&id, k) {
+                    continue;
+                }
+                if k == self.alts[i].active {
+                    malformed = true;
+                    break;
+                }
+                self.alts[i].variants.remove(k);
+                if k < self.alts[i].active {
+                    self.alts[i].active -= 1;
+                }
+                self.shift_nested(&id, k);
+            }
+            if malformed || self.alts[i].variants.is_empty() {
+                let a = self.alts.remove(i);
+                self.warn(tr!("kept a malformed alt record as is"));
+                self.kept.unknown_records.push(a.raw);
+                continue;
+            }
+            i += 1;
+        }
+    }
+
+    /// Some record sits in variant `k` of group `id`.
+    fn nests_in(&self, id: &str, k: usize) -> bool {
+        let here = |p: &Option<String>, v: Option<usize>| p.as_deref() == Some(id) && v == Some(k);
+        self.alts.iter().any(|a| here(&a.parent, a.pvariant))
+            || self.ghosts.iter().any(|g| here(&g.parent, g.pvariant))
+            || self.comments.iter().any(|c| here(&c.parent, c.pvariant))
+            || self.stashes.iter().filter_map(|s| s.at.as_ref()).any(|s| here(&s.parent, s.pvariant))
+    }
+
+    /// Variant `k` of group `id` is gone: what was after it moves down one.
+    fn shift_nested(&mut self, id: &str, k: usize) {
+        let down = |p: &Option<String>, v: &mut Option<usize>| {
+            if p.as_deref() == Some(id) {
+                if let Some(n) = v.as_mut().filter(|n| **n > k) {
+                    *n -= 1;
+                }
+            }
+        };
+        self.alts.iter_mut().for_each(|a| down(&a.parent, &mut a.pvariant));
+        self.ghosts.iter_mut().for_each(|g| down(&g.parent, &mut g.pvariant));
+        self.comments.iter_mut().for_each(|c| down(&c.parent, &mut c.pvariant));
+        for s in self.stashes.iter_mut().filter_map(|s| s.at.as_mut()) {
+            down(&s.parent, &mut s.pvariant);
+        }
+    }
+
     fn build(&mut self, notes: &[String]) -> DocTree {
+        self.prune_empty_variants();
         self.assign_ids();
         for (i, a) in self.alts.iter().enumerate() {
             if let (false, Some(p)) = (a.detached, &a.parent) {

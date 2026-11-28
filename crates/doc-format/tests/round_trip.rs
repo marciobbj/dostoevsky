@@ -1,7 +1,7 @@
 #[path = "../../doc-model/tests/common/mod.rs"]
 mod common;
 
-use common::{session_strategy, session_strategy_with, Session};
+use common::{session_strategy, session_strategy_with, Op, Session};
 use doc_format::{canonical, parse, serialize, Preserved};
 use doc_model::Document;
 use proptest::prelude::*;
@@ -117,6 +117,41 @@ fn generator_covers_the_interesting_shapes() {
     for (n, p) in seen.iter().zip(probes) {
         assert!(*n >= 10, "only {n}/500 documents have {p}");
     }
+}
+
+/// A group whose original holds only a group showing its version without the words: that
+/// original has no text in the file, but isn't empty. It was read as a malformed record, its
+/// cuts lost their place and the inner group was detached (round_trip.proptest-regressions).
+#[test]
+fn a_variant_holding_only_a_cut_version_round_trips() {
+    let text = |s: &str| s.to_string();
+    let session = Session {
+        seed: text("a.\n \n\na.\na\n. .\n\na\na"),
+        ops: vec![
+            Op::Comment { a: 0, b: 0, text: text("") },
+            Op::Replace { a: 398, b: 13724, text: text("aa") },
+            Op::Unstash { n: 0, at: 0 },
+            Op::Cut { a: 25066, b: 49200, look: 0 },
+            Op::Unstash { n: 0, at: 0 },
+            Op::CreateGroup { a: 14880, b: 509, scope: 0 },
+            Op::CutVersion { g: 0 },
+            Op::Comment { a: 0, b: 0, text: text("") },
+            Op::DeleteCut { c: 2960 },
+            Op::Ghost { a: 20775, b: 1267 },
+            // A word group around the first; that one shows its version without the words, and a
+            // stash leaves the outer group's original nothing else; then the outer group gets a
+            // second version, so it's saved.
+            Op::CreateGroup { a: 19726, b: 27354, scope: 0 },
+            Op::Cycle { g: 0, delta: 0 },
+            Op::Cycle { g: 20765, delta: -1 },
+            Op::Stash { a: 27832, b: 25093 },
+            Op::AddVariant { g: 24384, text: text("a") },
+        ],
+    };
+    let f = serialize(&build(&session), false, &Preserved::default());
+    assert!(f.contains(r#""active":0,"variants":["",{"t":"a""#), "the outer original is empty in the file:\n{f}");
+    check_round_trip(&session, false).unwrap();
+    check_round_trip(&session, true).unwrap();
 }
 
 fn alt_records(s: &str) -> usize {
