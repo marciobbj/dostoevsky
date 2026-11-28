@@ -664,6 +664,8 @@ struct MacWindowState {
     cursor_style: CursorStyle,
     cursor_visible: Arc<AtomicBool>,
     frame_source: Option<WindowFrameSource>,
+    // dostoevsky patch: when the display link last ticked for this window (see `frame_waker`).
+    last_step: Option<std::time::Instant>,
     renderer: renderer::Renderer,
     request_frame_callback: Option<Box<dyn FnMut(RequestFrameOptions)>>,
     event_callback: Option<Box<dyn FnMut(PlatformInput) -> gpui::DispatchEventResult>>,
@@ -853,6 +855,30 @@ impl MacWindowState {
             .get_or_insert_with(|| WindowFrameSource::new(data, step))
             .start(display_id)
             .log_err();
+        // dostoevsky patch: a link just started hasn't stalled (see `ensure_display_link`).
+        self.last_step = Some(std::time::Instant::now());
+    }
+
+    /// Starts the display link if it isn't running: what the frame waker does when a view
+    /// changes (dostoevsky patch, see `frame_waker`).
+    fn ensure_display_link(&mut self) {
+        let running = self.frame_source.as_ref().is_some_and(WindowFrameSource::is_running);
+        // A running link ticks every refresh, idle or not: none for a quarter second means it
+        // stalled, so subscribe again.
+        let stalled = running && self.last_step.is_some_and(|t| t.elapsed() > std::time::Duration::from_millis(250));
+        if running && !stalled {
+            return;
+        }
+        self.start_display_link();
+        if std::env::var_os("GPUI_FRAME_LOG").is_some() {
+            let now_running = self.frame_source.as_ref().is_some_and(WindowFrameSource::is_running);
+            let visible = unsafe {
+                self.native_window
+                    .occlusionState()
+                    .contains(NSWindowOcclusionState::NSWindowOcclusionStateVisible)
+            };
+            eprintln!("gpui-pre-macos: woke a window: was running {running}, stalled {stalled}, visible {visible}, now running {now_running}");
+        }
     }
 
     fn stop_display_link(&mut self) {
@@ -1100,6 +1126,7 @@ impl MacWindow {
                 cursor_style: CursorStyle::Arrow,
                 cursor_visible,
                 frame_source: None,
+                last_step: None,
                 renderer: renderer::new_renderer(
                     renderer_context,
                     native_window as *mut _,
@@ -2020,6 +2047,28 @@ impl PlatformWindow for MacWindow {
 
     fn on_request_frame(&self, callback: Box<dyn FnMut(RequestFrameOptions)>) {
         self.0.as_ref().lock().request_frame_callback = Some(callback);
+    }
+
+    // dostoevsky patch: a window draws only on its display link's ticks, and the link stops
+    // while the window is covered. When it wasn't started again on the way back to the front,
+    // the window kept handling clicks and keys but showed none of it (a sheet didn't open, a
+    // panel didn't close) until it was resized or became key again. GPUI calls this waker when
+    // a view in the window changes; it starts the link if the window is visible and it isn't
+    // running. Weak, as GPUI's window owns this platform window.
+    fn frame_waker(&self) -> Option<Rc<dyn Fn()>> {
+        let state = Arc::downgrade(&self.0);
+        let executor = self.0.lock().foreground_executor.clone();
+        Some(Rc::new(move || {
+            let Some(state) = state.upgrade() else { return };
+            if let Some(mut lock) = state.try_lock() {
+                lock.ensure_display_link();
+                return;
+            }
+            // AppKit is inside one of this window's callbacks: start it once that's over.
+            executor
+                .spawn(async move { state.lock().ensure_display_link() })
+                .detach();
+        }))
     }
 
     fn on_input(&self, callback: Box<dyn FnMut(PlatformInput) -> gpui::DispatchEventResult>) {
@@ -3335,6 +3384,7 @@ extern "C" fn step(view: *mut c_void) {
     let view = view as id;
     let window_state = unsafe { get_window_state(&*view) };
     let mut lock = window_state.lock();
+    lock.last_step = Some(std::time::Instant::now());
 
     if let Some(mut callback) = lock.request_frame_callback.take() {
         let (signal_at, signal_source) = lock

@@ -333,6 +333,11 @@ impl WindowFrameSource {
         Ok(())
     }
 
+    /// Whether the window is subscribed to its display's link (dostoevsky patch, see `MacWindow::frame_waker`).
+    pub fn is_running(&self) -> bool {
+        self.registration.is_some()
+    }
+
     pub fn take_signal(&self) -> Option<(Instant, FrameRequestSource)> {
         self.signal.take()
     }
