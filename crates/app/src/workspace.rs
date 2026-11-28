@@ -1553,8 +1553,6 @@ impl Workspace {
             .gap(px(MODE_SEG_GAP))
             .p(px(MODE_SEG_GAP))
             .rounded(px(7.))
-            .border_1()
-            .border_color(c(theme::menu_border()))
             .child(
                 segment("mode-writing", !editing, "chrome/pen.svg", 16.)
                     .aria_label(tr!("Writing"))
