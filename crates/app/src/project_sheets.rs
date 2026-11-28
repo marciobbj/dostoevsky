@@ -657,7 +657,7 @@ impl Workspace {
                 .items_center()
                 .gap_3()
                 .mb_2()
-                .child(div().w(px(56.)).flex_none().text_right().text_color(c(theme::muted())).child(label))
+                .child(div().min_w(px(72.)).flex_none().whitespace_nowrap().text_right().text_color(c(theme::muted())).child(label))
                 .child(control)
         };
         let name_box = div()
