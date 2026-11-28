@@ -1930,6 +1930,7 @@ impl Workspace {
         } else {
             div()
                 .id("project-list")
+                .test_support()
                 .flex()
                 .flex_col()
                 .flex_1()
@@ -2035,23 +2036,28 @@ fn field_row(no: &str, numbered: bool, field: Entity<TextView>) -> AnyElement {
         .gap(px(8.))
         .flex_none()
         .h(px(ROW_H))
-        .px(px(4.))
+        // Without a number the box takes the row's padding, so the typing lines up with the
+        // names above it, and the box stays inside the list, whose scrolling cuts what's past
+        // its edge.
+        .pl(px(if numbered { 4. } else { 0. }))
+        .pr(px(4.))
         .text_size(px(13.))
         .when(numbered, |d| {
             d.child(div().flex_none().min_w(px(14.)).whitespace_nowrap().text_right().text_size(px(11.)).text_color(c(theme::accent())).child(no.to_string()))
         })
         .child(
             div()
+                .id("row-field")
                 .flex_1()
                 .min_w_0()
-                // Without a number the typing lines up with the names above it.
-                .when(!numbered, |d| d.ml(px(-6.)))
                 .px(px(5.))
+                .when(!numbered, |d| d.pl(px(3.)))
                 .rounded(px(4.))
                 .bg(c(theme::bg_raised()))
                 .border_1()
                 .border_color(c(theme::accent()))
-                .child(field),
+                .child(field)
+                .test_support(),
         )
         .into_any_element()
 }

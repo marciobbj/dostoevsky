@@ -511,6 +511,11 @@ fn a_folder_adds_files_and_a_journal_needs_no_line() {
     assert!(!ui.has_element("add-chapter"));
     ui.click_id("add-file");
     assert_eq!(field_hint(&ui).as_deref(), Some("name the file"));
+    // The box lines the typing up with the names, from the list's edge: past it the list's
+    // scroll mask would cut its border off.
+    let (list, b) = (ui.element("project-list").bounds(), ui.element("row-field").bounds());
+    assert!(b.left() >= list.left() && b.right() <= list.right(), "the field {b:?} leaves the list {list:?}");
+    assert_eq!(f32::from(b.left() - list.left()), 0.);
     ui.type_text("outline");
     ui.keys("enter");
     assert_eq!(name_of(&ui), "outline.md");
