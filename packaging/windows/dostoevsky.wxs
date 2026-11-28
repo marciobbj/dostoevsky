@@ -3,8 +3,8 @@
   Dostoevsky's Windows installer (dsky-fbso.14), built by scripts/msi.sh with WiX 5.
 
   For the writer only, as VS Code's user installer: into %LOCALAPPDATA%\Programs\Dostoevsky with
-  no administrator prompt. A Start menu entry, and Dostoevsky in Open with for .md and .markdown
-  files; it doesn't make itself their default app (Windows asks the writer for that). A newer
+  no administrator prompt. Desktop and Start menu entries, and Dostoevsky in Open with for .md and
+  .markdown files; it doesn't make itself their default app (Windows asks the writer for that). A newer
   version replaces the older one; uninstalling leaves the writer's settings and files alone.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
@@ -26,6 +26,7 @@
         </Directory>
       </Directory>
     </StandardDirectory>
+    <StandardDirectory Id="DesktopFolder" />
     <StandardDirectory Id="ProgramMenuFolder" />
 
     <!-- Per-user components keep their key in the registry, under the writer's own hive; one that
@@ -35,6 +36,11 @@
         <File Id="DostoevskyExe" Name="dostoevsky.exe" Source="$(var.Exe)" />
         <RegistryValue Root="HKCU" Key="Software\Dostoevsky\Installer" Name="App" Type="integer" Value="1" KeyPath="yes" />
         <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+      </Component>
+
+      <Component Id="Desktop" Directory="DesktopFolder">
+        <Shortcut Id="DesktopShortcut" Name="Dostoevsky" Target="[#DostoevskyExe]" WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\Dostoevsky\Installer" Name="Desktop" Type="integer" Value="1" KeyPath="yes" />
       </Component>
 
       <Component Id="StartMenu" Directory="ProgramMenuFolder">
