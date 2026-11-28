@@ -604,7 +604,7 @@ pub fn shortcut_groups() -> Vec<ShortcutGroup> {
 
 /// `project` is what the front window shows: File and View name what's in it. `editing` is the
 /// front window's mode, checked in View.
-pub fn menus(recent: &[std::path::PathBuf], prefs: &Prefs, project: Option<crate::project::Kind>, editing: bool) -> Vec<Menu> {
+pub fn menus(recent: &[std::path::PathBuf], prefs: &Prefs, project: Option<crate::project::Kind>, project_theme: Option<&str>, editing: bool) -> Vec<Menu> {
     let recent_items: Vec<MenuItem> = if recent.is_empty() {
         vec![MenuItem::action(tr!("No Recent Documents"), NoAction).disabled(true)]
     } else {
@@ -657,10 +657,19 @@ pub fn menus(recent: &[std::path::PathBuf], prefs: &Prefs, project: Option<crate
         };
         view_items.extend([MenuItem::action(side, ToggleProject), MenuItem::separator()]);
     }
-    let mut theme_items: Vec<MenuItem> = crate::theme::all()
-        .into_iter()
-        .map(|(id, theme, _)| MenuItem::action(theme.name, SelectTheme { id: id.clone() }).checked(prefs.theme == id))
-        .collect();
+    // In a project window the submenu sets the project's own theme, and Default follows Preferences (dsky-m2x6).
+    let shown = crate::theme::effective(project_theme, &prefs.theme);
+    let own = project.is_some() && project_theme.is_some_and(|id| crate::theme::find(id).is_some());
+    let mut theme_items: Vec<MenuItem> = Vec::new();
+    if project.is_some() {
+        let app = crate::theme::find(&prefs.theme).map(|t| t.name).unwrap_or_default();
+        theme_items.extend([MenuItem::action(tr!("Default ({theme})", theme = app), SelectTheme { id: String::new() }).checked(!own), MenuItem::separator()]);
+    }
+    theme_items.extend(
+        crate::theme::all()
+            .into_iter()
+            .map(|(id, theme, _)| MenuItem::action(theme.name, SelectTheme { id: id.clone() }).checked(if project.is_some() { own && shown == id } else { prefs.theme == id })),
+    );
     theme_items.extend([MenuItem::separator(), MenuItem::action(tr!("New Theme…"), CreateThemeSheet)]);
     view_items.extend([
         MenuItem::action(tr!("Writing"), WritingMode).checked(!editing),
@@ -925,7 +934,7 @@ mod tests {
     /// The bar off the Mac draws its names from `menu_titles`: the same as the menus'.
     #[test]
     fn menu_titles_name_the_menus() {
-        let menus = super::menus(&[], &crate::prefs::Prefs::default(), None, false);
+        let menus = super::menus(&[], &crate::prefs::Prefs::default(), None, None, false);
         let names: Vec<String> = menus.iter().map(|m| m.name.to_string()).collect();
         assert_eq!(names, super::menu_titles());
     }

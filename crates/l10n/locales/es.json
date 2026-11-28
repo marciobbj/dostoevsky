@@ -1284,5 +1284,13 @@
   "New Theme…": "Nuevo tema…",
   "New theme": "Nuevo tema",
   "hard to read": "difícil de leer",
-  "light and dark together": "claro y oscuro juntos"
+  "light and dark together": "claro y oscuro juntos",
+  "Couldn't save the project’s theme: {error}": "No se ha podido guardar el tema del proyecto: {error}",
+  "Default": "Predeterminado",
+  "Default ({theme})": "Predeterminado ({theme})",
+  "Follows the theme in General": "Sigue el tema de General",
+  "Project settings": "Ajustes del proyecto",
+  "follows General": "como en General",
+  "this project only": "solo este proyecto",
+  "“{project}” has its own theme, {theme}.": "«{project}» tiene su propio tema: {theme}."
 }

@@ -54,10 +54,10 @@ fn the_menu_bar_speaks_every_language() {
         out.extend(titles(menus).into_iter().skip(usize::from(cfg!(target_os = "macos"))));
         out
     };
-    let english = all(&crate::actions::menus(&[], &p, Some(crate::project::Kind::Book), false));
+    let english = all(&crate::actions::menus(&[], &p, Some(crate::project::Kind::Book), None, false));
     for lang in Lang::ALL.into_iter().filter(|l| *l != Lang::En) {
         let _s = Speak::in_(lang);
-        let menus = crate::actions::menus(&[], &p, Some(crate::project::Kind::Book), false);
+        let menus = crate::actions::menus(&[], &p, Some(crate::project::Kind::Book), None, false);
         if cfg!(target_os = "macos") {
             assert!(titles(&menus).contains(&l10n::tr("Window").to_string()), "{lang:?}");
         }
@@ -79,7 +79,7 @@ fn the_menu_bar_speaks_every_language() {
 #[test]
 fn russian_menus_read_russian() {
     let _s = Speak::in_(Lang::Ru);
-    let menus = crate::actions::menus(&[], &Prefs::default(), None, false);
+    let menus = crate::actions::menus(&[], &Prefs::default(), None, None, false);
     // After the Mac's app menu.
     let first = usize::from(cfg!(target_os = "macos"));
     assert_eq!(&titles(&menus)[first..first + 2], ["Файл", "Правка"]);

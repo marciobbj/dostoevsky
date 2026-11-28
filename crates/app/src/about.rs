@@ -246,6 +246,8 @@ impl About {
 
 impl Render for About {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // A window of its own, with the app's theme: not the one of the window drawn before it.
+        theme::begin_window(None);
         let body = match self.page {
             Page::About => self.render_about(cx),
             Page::Acknowledgements => self.render_acknowledgements(cx),

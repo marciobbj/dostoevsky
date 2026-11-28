@@ -28,7 +28,7 @@ fn unchosen_book() -> TempDir {
 }
 
 fn choose(d: &TempDir, kind: Kind, notes: Option<&str>) {
-    crate::project::write_settings(&d.0, &crate::project::Settings { kind, notes: notes.map(String::from), title: None, author: None, date: None }).unwrap();
+    crate::project::write_settings(&d.0, &crate::project::Settings { kind, notes: notes.map(String::from), title: None, author: None, date: None, theme: None }).unwrap();
 }
 
 fn path_of(ui: &Ui) -> Option<PathBuf> {
@@ -256,7 +256,7 @@ fn a_journal_opens_on_today_with_its_date() {
 fn journal(name: &str, date: Option<crate::project::DateHeading>) -> TempDir {
     let d = TempDir::new(name);
     d.file("2020-01-01.md", "New year.\n");
-    crate::project::write_settings(&d.0, &crate::project::Settings { kind: Kind::Journal, notes: None, title: None, author: None, date }).unwrap();
+    crate::project::write_settings(&d.0, &crate::project::Settings { kind: Kind::Journal, notes: None, title: None, author: None, date, theme: None }).unwrap();
     d
 }
 
@@ -793,7 +793,7 @@ fn a_project_reopens_where_you_left_it() {
 fn menus_name_what_the_window_holds() {
     let prefs = crate::prefs::Prefs::default();
     let labels = |kind| {
-        crate::actions::menus(&[], &prefs, kind, false)
+        crate::actions::menus(&[], &prefs, kind, None, false)
             .into_iter()
             .flat_map(|m| m.items)
             .filter_map(|i| match i {
@@ -1486,4 +1486,165 @@ fn cut_2_moves_across_chapters() {
     assert!(!ui.text().contains("exceptionally"), "{}", ui.text());
     click_row(&mut ui, "01-the-garret.md");
     assert_eq!(ui.ghosts().len(), 1, "and came back to its spot in one ⌘Z");
+}
+
+fn theme_of(d: &TempDir) -> Option<String> {
+    settings_of(d).and_then(|s| s.theme)
+}
+
+fn dark_paper(id: &str) -> u32 {
+    crate::theme::builtin(id).unwrap().dark.paper.0
+}
+
+/// View → Theme's items in a project window: (label, ticked).
+fn theme_menu(prefs: &crate::prefs::Prefs, own: Option<&str>) -> Vec<(String, bool)> {
+    crate::actions::menus(&[], prefs, Some(Kind::Book), own, false)
+        .into_iter()
+        .flat_map(|m| m.items)
+        .find_map(|i| match i {
+            gpui_kit::MenuItem::Submenu(m) if m.name.as_ref() == "Theme" => Some(m.items),
+            _ => None,
+        })
+        .unwrap()
+        .into_iter()
+        .filter_map(|i| match i {
+            gpui_kit::MenuItem::Action { name, checked, .. } => Some((name.to_string(), checked)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// PROJ-15 (dsky-m2x6): a book picks a theme of its own, which re-skins its window and is kept in its
+/// `.dostoevsky`; the type and the notes leave it alone, and Default follows General again.
+#[test]
+fn a_project_has_a_theme_of_its_own() {
+    let d = book();
+    let mut ui = Ui::open_folder(&d.0);
+    ui.click_id("project-kind");
+    assert!(ui.has_element("project-settings-name"));
+    assert_eq!(ui.element("project-theme-default").selected(), Some(true), "follows General until chosen");
+    assert!(!ui.has_element("own-theme-note"));
+
+    ui.click_id("project-theme-manuscript");
+    assert_eq!(theme_of(&d).as_deref(), Some("manuscript"), "in the folder, with the type");
+    assert_eq!(ui.read(|_, cx| crate::prefs::Prefs::get(cx).theme.clone()), "dostoevsky", "the app's theme is untouched");
+    assert_eq!(crate::theme::palette().bg, dark_paper("manuscript"), "the window takes it");
+    assert_eq!(ui.element("project-theme-manuscript").selected(), Some(true));
+    assert_eq!(ui.element("project-theme-default").selected(), Some(false));
+
+    ui.click_id(("settings-notes", 99usize));
+    ui.click_id(("project-type", 1usize));
+    assert_eq!(theme_of(&d).as_deref(), Some("manuscript"), "other choices keep it");
+
+    // General says why its ring and the window disagree, and leads back.
+    ui.click_id("nav-general");
+    assert_eq!(ui.element("theme-dostoevsky").selected(), Some(true));
+    assert!(ui.has_element("own-theme-note"));
+    ui.click_id("own-theme-link");
+    assert!(ui.has_element("project-settings-name"));
+
+    ui.click_id("project-theme-default");
+    assert_eq!(theme_of(&d), None, "Default takes the line out");
+    assert!(std::fs::read_to_string(d.0.join(".dostoevsky")).unwrap().contains("kind"));
+    assert_eq!(crate::theme::palette().bg, dark_paper("dostoevsky"));
+
+    // View → Theme in a project window sets the project's.
+    ui.keys("escape");
+    ui.action(SelectTheme { id: "aurora".into() });
+    assert_eq!(theme_of(&d).as_deref(), Some("aurora"));
+    assert_eq!(ui.read(|_, cx| crate::prefs::Prefs::get(cx).theme.clone()), "dostoevsky");
+    assert_eq!(crate::theme::palette().bg, dark_paper("aurora"));
+    ui.action(SelectTheme { id: String::new() });
+    assert_eq!(theme_of(&d), None, "its Default follows General again");
+}
+
+/// PROJ-15: the menu ticks what the window shows.
+#[test]
+fn view_theme_in_a_project_ticks_its_own() {
+    let prefs = crate::prefs::Prefs::default();
+    let items = theme_menu(&prefs, None);
+    assert_eq!(items[0], ("Default (Dostoevsky)".to_string(), true));
+    assert!(items[1..].iter().all(|(_, on)| !on));
+    let items = theme_menu(&prefs, Some("aurora"));
+    assert_eq!(items.iter().filter(|(_, on)| *on).map(|(l, _)| l.as_str()).collect::<Vec<_>>(), ["Aurora"]);
+    assert!(theme_menu(&prefs, Some("gone"))[0].1, "a theme that is gone reads as Default");
+    let single = crate::actions::menus(&[], &prefs, None, None, false);
+    let names: Vec<String> = single
+        .into_iter()
+        .flat_map(|m| m.items)
+        .filter_map(|i| match i {
+            gpui_kit::MenuItem::Submenu(m) if m.name.as_ref() == "Theme" => Some(m.items),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|i| match i {
+            gpui_kit::MenuItem::Action { name, .. } => Some(name.to_string()),
+            _ => None,
+        })
+        .collect();
+    assert!(!names.iter().any(|n| n.starts_with("Default")), "no Default without a project");
+}
+
+/// PROJ-15: a plain folder keeps its theme on this computer, as its type, and stays untouched.
+#[test]
+fn a_plain_folder_keeps_its_theme_on_this_computer() {
+    let d = TempDir::new("plain-theme");
+    d.file("on-margins.md", "a\n");
+    d.file("keep-the-words.md", "b\n");
+    let mut ui = Ui::open_folder(&d.0);
+    ui.keys("escape"); // the first-open sheet
+    ui.click_id("project-kind");
+    ui.click_id("project-theme-aurora");
+    assert!(!d.0.join(".dostoevsky").exists(), "a plain folder stays untouched");
+    assert_eq!(crate::files::project_memory(&d.0).theme.as_deref(), Some("aurora"));
+    assert_eq!(crate::theme::palette().bg, dark_paper("aurora"));
+    drop(ui);
+    let ui = Ui::open_folder(&d.0);
+    assert_eq!(ui.read(|ws, _| ws.project_theme()).as_deref(), Some("aurora"), "and reopens with it");
+    assert_eq!(crate::theme::palette().bg, dark_paper("aurora"));
+}
+
+/// PROJ-15: a theme that is gone (deleted, or never on this computer) reads as Default.
+#[test]
+fn a_theme_that_is_gone_reads_as_default() {
+    let d = book();
+    std::fs::write(d.0.join(".dostoevsky"), "kind = \"book\"\nnotes = \"notes\"\ntheme = \"from-another-mac\"\n").unwrap();
+    let mut ui = Ui::open_folder(&d.0);
+    assert_eq!(crate::theme::palette().bg, dark_paper("dostoevsky"));
+    ui.click_id("project-kind");
+    assert_eq!(ui.element("project-theme-default").selected(), Some(true));
+    assert_eq!(theme_of(&d).as_deref(), Some("from-another-mac"), "the line stays until the project chooses again");
+}
+
+/// PROJ-15: the palette belongs to the window being drawn, so two windows keep two looks.
+#[test]
+fn two_windows_two_themes() {
+    let d = book();
+    let mut ui = Ui::open_folder(&d.0);
+    ui.action(SelectTheme { id: "manuscript".into() });
+    let options = gpui_kit::WindowOptions {
+        window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(0.)), gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(600.))))),
+        ..Default::default()
+    };
+    let mut other = ui.app.open_window_with_options(options, |window, cx| {
+        crate::workspace::Workspace::new(crate::model::DocModel::new(doc_model::Document::new()), window, cx)
+    });
+    other.draw();
+    assert_eq!(crate::theme::palette().bg, dark_paper("dostoevsky"), "a window with no project has the app's");
+    ui.draw();
+    assert_eq!(crate::theme::palette().bg, dark_paper("manuscript"));
+    other.draw();
+    assert_eq!(crate::theme::palette().bg, dark_paper("dostoevsky"));
+}
+
+/// PROJ-15: a `.dostoevsky` edited outside is read at the next rescan.
+#[test]
+fn an_outside_edit_of_the_theme_is_picked_up() {
+    let d = book();
+    let mut ui = Ui::open_folder(&d.0);
+    std::fs::write(d.0.join(".dostoevsky"), "kind = \"book\"\nnotes = \"notes\"\ntheme = \"petersburg\"\n").unwrap();
+    ui.win.update(|ws, _, cx| ws.rescan(cx));
+    ui.draw();
+    assert_eq!(ui.read(|ws, _| ws.project_theme()).as_deref(), Some("petersburg"));
+    assert_eq!(crate::theme::palette().bg, dark_paper("petersburg"));
 }

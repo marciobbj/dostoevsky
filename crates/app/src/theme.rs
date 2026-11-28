@@ -471,8 +471,12 @@ pub struct Themes {
 
 thread_local! {
     static THEMES: RefCell<Themes> = RefCell::new(Themes::default());
-    /// The current theme resolved into both halves: (light, dark).
+    /// The theme in Preferences, resolved into both halves: (light, dark).
+    static BASE: RefCell<(Palette, Palette)> = const { RefCell::new((LIGHT, DARK)) };
+    /// The palette of the window being drawn: the preference's, or its project's own (`begin_window`).
     static RESOLVED: RefCell<(Palette, Palette)> = const { RefCell::new((LIGHT, DARK)) };
+    /// Each theme's two halves, resolved once until `reload`.
+    static PAIRS: RefCell<BTreeMap<String, (Palette, Palette)>> = const { RefCell::new(BTreeMap::new()) };
 }
 
 fn load_from(dir: &std::path::Path) -> Vec<(String, Theme)> {
@@ -497,6 +501,7 @@ fn load_from(dir: &std::path::Path) -> Vec<(String, Theme)> {
 pub fn reload() {
     let installed = crate::files::support_dir().map(|d| load_from(&d.join("Themes"))).unwrap_or_default();
     THEMES.with(|t| *t.borrow_mut() = Themes { installed });
+    PAIRS.with(|p| p.borrow_mut().clear());
 }
 
 /// Built-ins first, then installed, alphabetical.
@@ -511,6 +516,30 @@ pub fn all() -> Vec<(String, Theme, bool)> {
 
 pub fn find(id: &str) -> Option<Theme> {
     builtin(id).or_else(|| THEMES.with(|t| t.borrow().installed.iter().find(|(i, _)| i == id).map(|(_, theme)| theme.clone())))
+}
+
+/// The theme's two halves, resolved once until `reload`; `None` for no such theme.
+pub fn pair(id: &str) -> Option<(Palette, Palette)> {
+    if let Some(pair) = PAIRS.with(|p| p.borrow().get(id).copied()) {
+        return Some(pair);
+    }
+    let pair = find(id).map(|t| (t.light.palette(true), t.dark.palette(false)))?;
+    PAIRS.with(|p| p.borrow_mut().insert(id.to_string(), pair));
+    Some(pair)
+}
+
+/// The theme a window shows (dsky-m2x6): its project's own when it has one that exists, else the one in
+/// Preferences.
+pub fn effective(project: Option<&str>, prefs_theme: &str) -> String {
+    project.filter(|id| find(id).is_some()).unwrap_or(prefs_theme).to_string()
+}
+
+/// A window's draw begins here: its palette is its project's own theme, else the preference's. Every
+/// colour is read from the thread, and a thread draws one window at a time, so this is what lets two
+/// windows show two themes; `Workspace::render` and `About::render` call it first.
+pub fn begin_window(project: Option<&str>) {
+    let halves = project.and_then(pair).unwrap_or_else(|| BASE.with(|b| *b.borrow()));
+    RESOLVED.with(|r| *r.borrow_mut() = halves);
 }
 
 fn safe_id(id: &str) -> bool {
@@ -639,8 +668,10 @@ pub fn apply(cx: &mut App) {
 
 pub fn apply_for(system: WindowAppearance, cx: &mut App) {
     HAND.with(|h| h.set(Prefs::get(cx).hand_font));
-    let theme = find(&Prefs::get(cx).theme).or_else(|| builtin("dostoevsky")).expect("BUILTINS lists it");
-    RESOLVED.with(|r| *r.borrow_mut() = (theme.light.palette(true), theme.dark.palette(false)));
+    let id = Prefs::get(cx).theme.clone();
+    let halves = pair(&id).or_else(|| pair("dostoevsky")).expect("BUILTINS lists it");
+    BASE.with(|b| *b.borrow_mut() = halves);
+    RESOLVED.with(|r| *r.borrow_mut() = halves);
     let opacity = Prefs::get(cx).background_opacity.clamp(MIN_OPACITY, 1.);
     let was = OPACITY.with(|o| o.replace(opacity));
     if window_background(was) != window_background(opacity) {
@@ -874,5 +905,27 @@ mod tests {
         }
         assert_eq!(LIGHT.danger, Variant::default().palette(true).danger);
         assert!(save("dostoevsky", &Theme::default()).is_err());
+    }
+
+    #[test]
+    fn a_project_theme_wins_until_it_is_gone() {
+        assert_eq!(super::effective(None, "dostoevsky"), "dostoevsky");
+        assert_eq!(super::effective(Some("aurora"), "dostoevsky"), "aurora");
+        assert_eq!(super::effective(Some("nowhere"), "manuscript"), "manuscript", "a theme that is gone reads as the preference's");
+    }
+
+    /// dsky-m2x6: the palette belongs to the window being drawn.
+    #[test]
+    fn a_window_sets_the_palette_it_is_drawn_with() {
+        super::begin_window(None);
+        let base = super::resolved();
+        super::begin_window(Some("aurora"));
+        assert_eq!(super::palette().bg, builtin("aurora").unwrap().dark.paper.0);
+        super::begin_window(Some("manuscript"));
+        assert_eq!((super::resolved().0.bg, super::resolved().1.bg), (0xefe4cb, 0x1c160f));
+        super::begin_window(Some("nowhere"));
+        assert_eq!((super::resolved().0.bg, super::resolved().1.bg), (base.0.bg, base.1.bg), "a theme that is gone is the preference's");
+        super::begin_window(None);
+        assert_eq!((super::resolved().0.bg, super::resolved().1.bg), (base.0.bg, base.1.bg));
     }
 }

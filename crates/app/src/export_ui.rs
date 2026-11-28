@@ -702,7 +702,7 @@ impl Workspace {
             (Some(root), Some(s)) if s.kind == Kind::Book && crate::project::keeps_settings_file(root, &s) => {
                 let old = crate::project::read_settings(root);
                 if old.as_ref().and_then(|o| o.title.clone()).unwrap_or_default() != title || old.as_ref().and_then(|o| o.author.clone()).unwrap_or_default() != author {
-                    let _ = crate::project::write_settings(root, &crate::project::Settings { kind: s.kind, notes: s.notes, title: Some(title.clone()), author: Some(author.clone()), date: None });
+                    let _ = crate::project::write_settings(root, &crate::project::Settings { kind: s.kind, notes: s.notes, title: Some(title.clone()), author: Some(author.clone()), date: None, theme: None });
                 }
                 m.title = None;
                 m.author = None;

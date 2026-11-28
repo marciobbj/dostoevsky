@@ -852,7 +852,11 @@ impl Workspace {
                 ),
             )
             .into_any_element(),
-            row(tr!("Theme"), Some(tr!("light and dark together")), crate::theme_ui::tiles(p, cx)).into_any_element(),
+            row(tr!("Theme"), Some(tr!("light and dark together")), {
+                let note = crate::theme_ui::own_theme_note(self, cx);
+                crate::theme_ui::tiles(p, note, cx)
+            })
+            .into_any_element(),
             row(
                 tr!("Background opacity"),
                 None,

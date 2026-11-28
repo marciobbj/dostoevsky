@@ -1370,5 +1370,13 @@
   "New Theme…": "Новая тема…",
   "New theme": "Новая тема",
   "hard to read": "плохо читается",
-  "light and dark together": "светлая и тёмная вместе"
+  "light and dark together": "светлая и тёмная вместе",
+  "Couldn't save the project’s theme: {error}": "Не удалось сохранить тему проекта: {error}",
+  "Default": "Как в основных",
+  "Default ({theme})": "Как в основных ({theme})",
+  "Follows the theme in General": "Тема из раздела «Основные»",
+  "Project settings": "Настройки проекта",
+  "follows General": "как в «Основных»",
+  "this project only": "только для этого проекта",
+  "“{project}” has its own theme, {theme}.": "У «{project}» своя тема: {theme}."
 }

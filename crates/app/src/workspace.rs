@@ -119,7 +119,7 @@ impl Workspace {
         subs.push(cx.observe_window_appearance(window, |_, window, cx| theme::apply_for(window.appearance(), cx)));
         subs.push(cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
-                crate::set_front_window(this.project_kind(), this.model.read(cx).layer, cx);
+                crate::set_front_window(this.project_kind(), this.project_theme(), this.model.read(cx).layer, cx);
                 #[cfg(not(target_os = "macos"))]
                 crate::note_front_window(window.window_handle(), cx);
             } else {
@@ -1736,6 +1736,8 @@ pub fn icon_button(id: &'static str, label: impl IntoElement, underline: bool) -
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Before any colour is read: this window's palette, its project's own theme or Preferences' (dsky-m2x6).
+        theme::begin_window(self.project.as_ref().and_then(|p| p.theme.as_deref()));
         log_first_frame(window);
         if self.pending_disk.is_some() {
             self.resolve_disk_change(window, cx);

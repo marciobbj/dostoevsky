@@ -26,6 +26,15 @@ keeps only its three seeds per half, so the editor's seeds move every derived co
 copy therefore looks close to, not exactly like, the original). Preferences saved before themes
 existed read as `"theme": "dostoevsky"`, so nothing changes for them.
 
+## A theme for one project
+
+A project can have a theme of its own: Preferences → Project → Theme, or View → Theme while its
+window is in front. *Default* follows the theme in General. Only that project's window changes;
+Appearance still picks the half for every window. A book or journal keeps the choice in its
+`.dostoevsky` (`theme = "manuscript"`), so it travels with the folder; a plain folder keeps it on
+this computer, as it keeps its type. A theme that isn't there (deleted, or made on another Mac)
+reads as Default until the project chooses again. Themes are made and edited in General.
+
 ## File format
 
 One theme per file: `~/Library/Application Support/Dostoevsky/Themes/<id>.json`

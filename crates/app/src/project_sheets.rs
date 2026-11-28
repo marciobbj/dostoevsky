@@ -259,7 +259,7 @@ impl FirstOpen {
     }
 
     fn settings(&self) -> Settings {
-        Settings { kind: self.kind, notes: self.notes.clone(), title: None, author: None, date: None }
+        Settings { kind: self.kind, notes: self.notes.clone(), title: None, author: None, date: None, theme: None }
     }
 
     fn reason(&self) -> String {
@@ -403,6 +403,10 @@ impl Workspace {
         let name = project::spoken(&project::folder_name(&p.tree.root));
         let s = p.tree.settings();
         let folders = project::notes_candidates(&p.tree.root, p.tree.kind);
+        // A theme of its own (dsky-m2x6); one that is gone reads as Default.
+        let own = p.theme.clone().filter(|id| theme::find(id).is_some());
+        let follows = own.is_none();
+        let prefs = crate::prefs::Prefs::get(cx).clone();
         let in_folder = project::keeps_settings_file(&p.tree.root, &s);
         let notes = s.notes.clone();
         let kinds = div()
@@ -428,7 +432,7 @@ impl Workspace {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let Some(root) = this.project_root().map(Path::to_path_buf) else { return };
                         let notes = notes.clone().or_else(|| project::notes_guess(&root, k));
-                        this.apply_settings(Settings { kind: k, notes, title: None, author: None, date: None }, cx);
+                        this.apply_settings(Settings { kind: k, notes, title: None, author: None, date: None, theme: None }, cx);
                     }))
                     .child(kind_title(k))
                     .test_support()
@@ -444,14 +448,14 @@ impl Workspace {
                 let pick = n.clone();
                 chip(("settings-notes", i), on, shown)
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.apply_settings(Settings { kind, notes: Some(pick.clone()), title: None, author: None, date: None }, cx);
+                        this.apply_settings(Settings { kind, notes: Some(pick.clone()), title: None, author: None, date: None, theme: None }, cx);
                     }))
                     .test_support()
             }))
             .child(
                 chip(("settings-notes", 99), s.notes.is_none(), tr!("none"))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.apply_settings(Settings { kind, notes: None, title: None, author: None, date: None }, cx);
+                        this.apply_settings(Settings { kind, notes: None, title: None, author: None, date: None, theme: None }, cx);
                     }))
                     .test_support(),
             );
@@ -464,7 +468,7 @@ impl Workspace {
                 let notes = notes.clone();
                 chip(("settings-date", i), d == on, today.heading(d).unwrap_or_else(|| l10n::trc!("date heading", "none").into()))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.apply_settings(Settings { kind, notes: notes.clone(), title: None, author: None, date: Some(d) }, cx);
+                        this.apply_settings(Settings { kind, notes: notes.clone(), title: None, author: None, date: Some(d), theme: None }, cx);
                     }))
                     .test_support()
             }))
@@ -477,6 +481,7 @@ impl Workspace {
         .chain((kind != Kind::Folder).then(|| row(tr!("Notes folder"), None, chips).into_any_element()))
         .chain(dates.map(|d| row(tr!("Date at the top"), Some(tr!("of each new day")), d).into_any_element()))
         .chain([
+            row(tr!("Theme"), Some(if follows { tr!("follows General") } else { tr!("this project only") }), crate::theme_ui::project_tiles(own.as_deref(), &prefs, cx)).into_any_element(),
             div()
                 .pt_3()
                 .text_size(px(11.))
@@ -614,7 +619,7 @@ impl Workspace {
             let n = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             return Err(Error::other(tr!("There’s already a folder called “{name}” there", name = n)));
         }
-        let s = Settings { kind, notes: notes.then(|| "notes".to_string()), title: None, author: None, date: None };
+        let s = Settings { kind, notes: notes.then(|| "notes".to_string()), title: None, author: None, date: None, theme: None };
         let made = (|| -> std::io::Result<()> {
             std::fs::create_dir_all(root)?;
             if notes {

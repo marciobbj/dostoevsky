@@ -33,18 +33,61 @@ pub enum ThemeOp {
     Delete,
 }
 
-/// The Theme row's control: one tile per theme, built-ins first, then "New".
-pub(crate) fn tiles(p: &Prefs, cx: &mut Context<Workspace>) -> AnyElement {
-    let current = p.theme.clone();
+/// Whose theme a tile sets: the app's (Preferences → General) or the project's own (Preferences →
+/// Project, dsky-m2x6).
+#[derive(Clone, Copy, PartialEq)]
+enum Scope {
+    App,
+    Project,
+}
+
+fn tile_row(id: &'static str) -> Stateful<Div> {
     div()
-        .id("theme-tiles")
+        .id(id)
         // Shares the row with its label and wraps inside it; only a narrow sheet puts it below.
         .flex_1()
         .min_w(px(3. * (TILE_W + 15.)))
         .flex()
         .flex_wrap()
         .gap(px(8.))
-        .children(theme::all().into_iter().map(|(id, t, builtin)| tile(&id, &t, id == current, builtin, cx)))
+}
+
+/// The Project section's Theme row (PROJ-15): Default first, which follows General and paints its theme,
+/// then one tile per theme. A theme is made and edited in General, so there is no New here.
+pub(crate) fn project_tiles(own: Option<&str>, p: &Prefs, cx: &mut Context<Workspace>) -> AnyElement {
+    let own = own.filter(|id| theme::find(id).is_some());
+    let app = theme::find(&p.theme).or_else(|| theme::builtin("dostoevsky")).expect("BUILTINS lists it");
+    let follows = own.is_none();
+    let default = column("project-theme-default")
+        .child(ring(
+            follows,
+            little_page(&app).child(div().absolute().inset(px(3.)).rounded(px(TILE_R - 2.)).border_1().border_dashed().border_color(ca(theme::accent(), 0.8))),
+        ))
+        .child(name_label(tr!("Default").into(), follows))
+        .role(Role::RadioButton)
+        .aria_label(tr!("Default"))
+        .aria_selected(follows)
+        .tooltip(|_, cx| cx.new(|_| crate::workspace::Tip::new(tr!("Follows the theme in General"), None)).into())
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if this.project_theme().is_some() {
+                this.set_project_theme(None, cx);
+            }
+        }))
+        .test_support()
+        .into_any_element();
+    tile_row("project-theme-tiles")
+        .child(default)
+        .children(theme::all().into_iter().map(|(id, t, builtin)| tile(&id, &t, own == Some(id.as_str()), builtin, Scope::Project, cx)))
+        .test_support()
+        .into_any_element()
+}
+
+/// The Theme row's control: one tile per theme, built-ins first, then "New"; `note` on a line of its own
+/// under them.
+pub(crate) fn tiles(p: &Prefs, note: Option<AnyElement>, cx: &mut Context<Workspace>) -> AnyElement {
+    let current = p.theme.clone();
+    tile_row("theme-tiles")
+        .children(theme::all().into_iter().map(|(id, t, builtin)| tile(&id, &t, id == current, builtin, Scope::App, cx)))
         .child(
             column("new-theme")
                 .child(
@@ -69,6 +112,7 @@ pub(crate) fn tiles(p: &Prefs, cx: &mut Context<Workspace>) -> AnyElement {
                 .on_click(cx.listener(|this, _, window, cx| this.create_theme_sheet(&CreateThemeSheet, window, cx)))
                 .test_support(),
         )
+        .children(note.map(|n| div().w_full().child(n)))
         .test_support()
         .into_any_element()
 }
@@ -82,48 +126,98 @@ fn name_label(name: SharedString, on: bool) -> Div {
 }
 
 /// A little page: the light half left of a slant, the dark half right of it, and lines of ink and
-/// accent that change colour as they cross. The ring marks the theme in use.
-fn tile(id: &str, t: &Theme, on: bool, builtin: bool, cx: &mut Context<Workspace>) -> AnyElement {
+/// accent that change colour as they cross.
+fn little_page(t: &Theme) -> Div {
     let (light, dark) = (t.light.palette(true), t.dark.palette(false));
-    let page = div()
+    div()
         .relative()
         .w(px(TILE_W))
         .h(px(TILE_H))
         .rounded(px(TILE_R))
         .bg(c(light.bg))
         .child(canvas(|_, _, _| (), move |bounds, _, window, _| paint_split(bounds, &light, &dark, window)).absolute().inset_0())
-        .child(div().absolute().inset_0().rounded(px(TILE_R)).border_1().border_color(ca(theme::muted(), 0.35)));
-    let ring = div()
-        .p(px(2.))
-        .rounded(px(TILE_R + 3.))
-        .border(px(1.5))
-        .border_color(if on { c(theme::accent()) } else { ca(theme::accent(), 0.) })
-        .child(page);
+        .child(div().absolute().inset_0().rounded(px(TILE_R)).border_1().border_color(ca(theme::muted(), 0.35)))
+}
+
+/// The ring marks the theme in use.
+fn ring(on: bool, page: Div) -> Div {
+    div().p(px(2.)).rounded(px(TILE_R + 3.)).border(px(1.5)).border_color(if on { c(theme::accent()) } else { ca(theme::accent(), 0.) }).child(page)
+}
+
+/// One theme's tile. In General a click sets the app's theme, a double click edits one of yours and a
+/// right click has the menu; in Project a click sets the project's own.
+fn tile(id: &str, t: &Theme, on: bool, builtin: bool, scope: Scope, cx: &mut Context<Workspace>) -> AnyElement {
     let edit_id = id.to_string();
     let menu_id = id.to_string();
-    column(SharedString::from(format!("theme-{id}")))
-        .child(ring)
+    let element_id = match scope {
+        Scope::App => format!("theme-{id}"),
+        Scope::Project => format!("project-theme-{id}"),
+    };
+    column(SharedString::from(element_id))
+        .child(ring(on, little_page(t)))
         .child(name_label(t.name.clone().into(), on))
         .role(Role::RadioButton)
         .aria_label(SharedString::from(t.name.clone()))
         .aria_selected(on)
-        .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
-            if e.click_count() >= 2 && !builtin {
-                this.theme_op(&edit_id, ThemeOp::Edit, window, cx);
-            } else if Prefs::get(cx).theme != edit_id {
-                let id = edit_id.clone();
-                set_prefs(cx, |p| p.theme = id);
+        .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| match scope {
+            Scope::Project => {
+                if this.project_theme().as_deref() != Some(edit_id.as_str()) {
+                    this.set_project_theme(Some(edit_id.clone()), cx);
+                }
+            }
+            Scope::App if e.click_count() >= 2 && !builtin => this.theme_op(&edit_id, ThemeOp::Edit, window, cx),
+            Scope::App => {
+                if Prefs::get(cx).theme != edit_id {
+                    let id = edit_id.clone();
+                    set_prefs(cx, |p| p.theme = id);
+                }
             }
         }))
-        .on_mouse_down(
-            MouseButton::Right,
-            cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                this.context_menu = Some(theme_menu(&menu_id, builtin, e.position));
-                cx.notify();
-            }),
-        )
+        .when(scope == Scope::App, |d| {
+            d.on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                    this.context_menu = Some(theme_menu(&menu_id, builtin, e.position));
+                    cx.notify();
+                }),
+            )
+        })
         .test_support()
         .into_any_element()
+}
+
+/// Under General's tiles when the window's project has a theme of its own, so the ring and the window
+/// don't seem to disagree; the link opens the Project section.
+pub(crate) fn own_theme_note(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
+    let p = ws.project.as_ref()?;
+    let own = theme::find(p.theme.as_deref()?)?;
+    let name = crate::project::spoken(&crate::project::folder_name(&p.tree.root));
+    Some(
+        div()
+            .id("own-theme-note")
+            .flex()
+            .flex_wrap()
+            .gap_x_1()
+            .text_size(px(11.))
+            .text_color(c(theme::muted()))
+            .child(tr!("“{project}” has its own theme, {theme}.", project = name, theme = own.name))
+            .child(
+                div()
+                    .id("own-theme-link")
+                    .cursor_pointer()
+                    .text_color(c(theme::accent()))
+                    .hover(|d| d.underline())
+                    .role(Role::Link)
+                    .child(format!("{} ›", tr!("Project settings")))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.sheet = Some(Sheet::Prefs { section: crate::sheets::PrefSection::Project });
+                        cx.notify();
+                    }))
+                    .test_support(),
+            )
+            .test_support()
+            .into_any_element(),
+    )
 }
 
 fn paint_split(b: Bounds<Pixels>, light: &Palette, dark: &Palette, window: &mut Window) {
@@ -206,8 +300,16 @@ impl Workspace {
         self.open_theme_editor(draft, None, window, cx);
     }
 
+    /// View → Theme. In a project window it sets the project's own theme, and Default (an empty id)
+    /// follows Preferences again (dsky-m2x6); elsewhere it sets the app's.
     pub(crate) fn select_theme(&mut self, action: &SelectTheme, _: &mut Window, cx: &mut Context<Self>) {
-        if theme::find(&action.id).is_some() {
+        if self.project.is_some() {
+            let id = Some(action.id.clone()).filter(|id| theme::find(id).is_some());
+            if (!action.id.is_empty() && id.is_none()) || id == self.project_theme() {
+                return;
+            }
+            self.set_project_theme(id, cx);
+        } else if theme::find(&action.id).is_some() {
             let id = action.id.clone();
             set_prefs(cx, |p| p.theme = id);
         }

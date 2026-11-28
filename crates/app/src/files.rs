@@ -362,6 +362,8 @@ pub struct ProjectMemory {
     /// Only for a plain folder, once the user chose a type.
     pub kind: Option<String>,
     pub notes: Option<String>,
+    /// Only for a plain folder without a `.dostoevsky`: its theme of its own (project::theme).
+    pub theme: Option<String>,
 }
 
 fn project_memory_path(root: &Path) -> Option<PathBuf> {

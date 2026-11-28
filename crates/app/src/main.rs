@@ -168,36 +168,44 @@ pub fn open_model(model: DocModel, cx: &mut App) -> Option<AnyWindowHandle> {
     }
 }
 
-/// What the front window shows, for the menus: its project's kind and its mode.
-#[derive(Default, Clone, Copy, PartialEq)]
+/// What the front window shows, for the menus: its project's kind, its project's own theme and its mode.
+#[derive(Default, Clone, PartialEq)]
 struct FrontWindow {
     kind: Option<project::Kind>,
+    theme: Option<String>,
     editing: bool,
 }
 
 impl Global for FrontWindow {}
 
 pub fn refresh_menus(cx: &mut App) {
-    let front = cx.try_global::<FrontWindow>().copied().unwrap_or_default();
-    cx.set_menus(menus(&files::recent(), Prefs::get(cx), front.kind, front.editing));
+    let front = cx.try_global::<FrontWindow>().cloned().unwrap_or_default();
+    cx.set_menus(menus(&files::recent(), Prefs::get(cx), front.kind, front.theme.as_deref(), front.editing));
 }
 
 fn set_front(change: impl FnOnce(&mut FrontWindow), cx: &mut App) {
-    let was = cx.try_global::<FrontWindow>().copied();
-    let mut front = was.unwrap_or_default();
+    let was = cx.try_global::<FrontWindow>().cloned();
+    let mut front = was.clone().unwrap_or_default();
     change(&mut front);
-    if was != Some(front) {
+    if was.as_ref() != Some(&front) {
         cx.set_global(front);
         refresh_menus(cx);
     }
 }
 
-pub fn set_front_project(kind: Option<project::Kind>, cx: &mut App) {
-    set_front(|f| f.kind = kind, cx);
+/// The front window's project: its kind and its theme of its own (dsky-m2x6).
+pub fn set_front_project(kind: Option<project::Kind>, theme: Option<String>, cx: &mut App) {
+    set_front(
+        |f| {
+            f.kind = kind;
+            f.theme = theme;
+        },
+        cx,
+    );
 }
 
-pub fn set_front_window(kind: Option<project::Kind>, editing: bool, cx: &mut App) {
-    set_front(|f| *f = FrontWindow { kind, editing }, cx);
+pub fn set_front_window(kind: Option<project::Kind>, theme: Option<String>, editing: bool, cx: &mut App) {
+    set_front(|f| *f = FrontWindow { kind, theme, editing }, cx);
 }
 
 /// View checks Writing or Editing for the front window.

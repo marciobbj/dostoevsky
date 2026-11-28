@@ -204,7 +204,7 @@ fn deleting_a_theme_of_ones_own_restores_dostoevsky() {
 
 #[test]
 fn view_menu_offers_a_new_theme() {
-    let menus = crate::actions::menus(&[], &Prefs::default(), None, false);
+    let menus = crate::actions::menus(&[], &Prefs::default(), None, None, false);
     let view = menus.into_iter().find(|m| m.name.as_ref() == "View").unwrap();
     let themes = view
         .items
