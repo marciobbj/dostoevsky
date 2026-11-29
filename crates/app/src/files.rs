@@ -462,6 +462,8 @@ mod tests {
         assert!(smol::block_on(second.recv()).unwrap().is_ok());
         assert_eq!(fs::read_to_string(&p).unwrap(), "second");
         assert!(!journal.exists(), "the words are on disk, so their journal goes");
+        // The outcome is sent before the write leaves the queue (run), so the queue is asked as the app asks it.
+        wait_for_writes(Some(&p));
         assert!(!write_queued(&p));
 
         let _later = write_later(&p, b"later".to_vec(), false, None);
