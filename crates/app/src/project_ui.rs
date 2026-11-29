@@ -116,6 +116,8 @@ impl Render for RowDrag {
 const ROW_H: f32 = 24.;
 const HEAD_H: f32 = 29.;
 const OVERSCAN: f32 = 240.;
+/// The list's room under the kind label, as the File panel's list has.
+const LIST_PT: f32 = 14.;
 
 fn row_height(row: &Row) -> f32 {
     match row {
@@ -1019,7 +1021,7 @@ impl Workspace {
         let Some(p) = &self.project else { return };
         let rows = p.rows(Day::today(), None);
         let Some(i) = rows.iter().position(|r| matches!(r, Row::File { path: q, .. } if Some(q) == path.as_ref())) else { return };
-        let y: f32 = rows[..i].iter().map(row_height).sum();
+        let y: f32 = LIST_PT + rows[..i].iter().map(row_height).sum::<f32>();
         let view = f32::from(p.scroll.bounds().size.height);
         let shown = -f32::from(p.scroll.offset().y);
         let to = if y < shown { y } else if y + ROW_H > shown + view && view > 0. { y + ROW_H - view } else { shown };
@@ -1947,6 +1949,7 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .gap(px(6.))
+                .pt(px(LIST_PT))
                 .px(px(4.))
                 .text_size(px(12.5))
                 .text_color(c(theme::muted()))
@@ -1978,6 +1981,7 @@ impl Workspace {
                 .flex_col()
                 .flex_1()
                 .min_h(px(0.))
+                .pt(px(LIST_PT))
                 .overflow_y_scroll()
                 .track_scroll(&scroll)
                 .on_drop(cx.listener(|this, d: &RowDrag, w, cx| this.drop_row(d, w, cx)))
