@@ -430,6 +430,19 @@ fn a_new_chapter_lands_after_the_current_one() {
     assert_eq!(page_text(&ui), "");
 }
 
+#[test]
+fn windows_forbidden_characters_do_not_prevent_a_new_chapter() {
+    let d = book();
+    let mut ui = Ui::open_folder(&d.0);
+    ui.keys("cmd-n");
+    ui.type_text("the \"visit\"");
+    ui.keys("enter");
+    assert_eq!(name_of(&ui), "02-the-visit.md");
+    assert!(d.0.join("part-1/02-the-visit.md").exists());
+    assert!(ui.has_element("row-02-the-visit.md"));
+    assert_eq!(page_text(&ui), "# the \"visit\"\n\n");
+}
+
 /// PROJ-8
 #[test]
 fn cancelling_a_new_chapter_changes_nothing() {

@@ -716,7 +716,7 @@ pub struct Rename {
 }
 
 pub fn slug(name: &str) -> String {
-    let cleaned: String = name.trim().chars().filter(|c| !matches!(c, '/' | '\\' | ':') && !c.is_control()).collect();
+    let cleaned: String = name.trim().chars().filter(|c| !matches!(c, '"' | '*' | '/' | ':' | '<' | '>' | '?' | '\\' | '|') && !c.is_control()).collect();
     let joined = cleaned.split_whitespace().collect::<Vec<_>>().join("-");
     let joined = joined.trim_start_matches('.').to_string();
     if joined.is_empty() { "untitled".into() } else { joined }
@@ -1365,6 +1365,7 @@ mod tests {
     fn slugs_are_safe_names() {
         assert_eq!(slug("  the  visit "), "the-visit");
         assert_eq!(slug("a/b:c"), "abc");
+        assert_eq!(slug("a\"b*c<d>e?f|g"), "abcdefg");
         assert_eq!(slug("../.."), "untitled");
         assert_eq!(slug("   "), "untitled");
         assert_eq!(slug("Глава первая"), "Глава-первая");
