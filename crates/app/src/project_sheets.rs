@@ -475,7 +475,7 @@ impl Workspace {
         });
         vec![
             div().id("project-settings-name").pb_1().font_family(theme::hand()).text_size(theme::hand_px(24.)).text_color(c(theme::accent())).child(name).test_support().into_any_element(),
-            row(tr!("Type"), Some(tr!("renames nothing")), kinds).into_any_element(),
+            row(tr!("Type"), None, kinds).into_any_element(),
         ]
         .into_iter()
         .chain((kind != Kind::Folder).then(|| row(tr!("Notes folder"), None, chips).into_any_element()))
