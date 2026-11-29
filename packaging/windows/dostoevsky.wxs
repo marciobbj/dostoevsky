@@ -5,12 +5,18 @@
   For the writer only, as VS Code's user installer: into %LOCALAPPDATA%\Programs\Dostoevsky with
   no administrator prompt. Desktop and Start menu entries, and Dostoevsky in Open with for .md and
   .markdown files; it doesn't make itself their default app (Windows asks the writer for that). A newer
-  version replaces the older one; uninstalling leaves the writer's settings and files alone.
+  version, or another build of the same one, replaces the installed one; uninstalling leaves the
+  writer's settings and files alone.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="Dostoevsky" Manufacturer="Dostoevsky" Version="$(var.Version)" Scope="perUser"
            UpgradeCode="4A3C40EA-E404-4711-B783-2E17F50C74D1" Compressed="yes">
-    <MajorUpgrade DowngradeErrorMessage="A newer version of Dostoevsky is already installed." />
+    <!-- A build of the same version replaces the installed one (a rebuild for a release, or in
+         development): without this, a new product code at the same version is a second product to
+         MSI, installed beside the first. The old version goes inside the install transaction, so an
+         update that fails leaves the writer's app as it was. -->
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Dostoevsky is already installed."
+                  AllowSameVersionUpgrades="yes" Schedule="afterInstallInitialize" />
     <MediaTemplate EmbedCab="yes" />
 
     <Icon Id="dostoevsky.ico" SourceFile="$(var.Icon)" />

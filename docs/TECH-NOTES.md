@@ -491,7 +491,9 @@ decisions behind it: `internal/mockups/auto-update.html`.
     installed `.exe`). It runs `msiexec /i … /passive` (restarting) or `/qn` (quitting), retries while
     another installation holds Windows Installer, and opens the app again. The `.msi` is per-user
     with `MajorUpgrade`, so no administrator prompt; downloaded by the app, it has no mark of the web.
-    Windows Installer rolls back a failed install.
+    A newer version, or another build of the same one (`AllowSameVersionUpgrades`), replaces the
+    installed one, and the old version goes inside the install transaction (`afterInstallInitialize`),
+    so an install that fails leaves it as it was.
   Each hand-over counts a try (`updates.json`); two for one version that didn't take, and the app
   shows *Download* for it instead. The helper logs to `Updates/updates.log`.
 - **Where it can't install** (`update::place`): a Mac app run from a disk image or a translocated copy
