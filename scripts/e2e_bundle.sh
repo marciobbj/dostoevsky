@@ -177,7 +177,9 @@ for v in dmg; do
   check $v $t "the edit is in the chapter" grep -q 'Again. On an exceptionally' "$WORK/$t/part-1/01-the-garret.md"
 
   # 4. kill -9 with unsaved work, relaunch: the work comes back (FILE-4). The journal is
-  #    written every 5 s; autosave is off so the file itself stays as it was.
+  #    written every 5 s; autosave is off so the file itself stays as it was. The kill waits
+  #    for a journal with every typed char: a loaded runner's timers run late, and a journal
+  #    from mid-typing came back without the last space.
   t=crash; support $t; mkdir -p "$WORK/$t"; printf '%s' "$DOC" >"$WORK/$t/$NAME"
   launch $t-1 "$(steps \
     '{"prefs": {"autosave": "off"}}' \
@@ -187,7 +189,8 @@ for v in dmg; do
     '{"say": "typed"}' \
     '{"wait": 60000}')" "$WORK/$t/$NAME"
   if said $t-1 typed 15; then
-    sleep 7
+    n=300
+    until grep -qs '^Unsaved before the crash. Most' "$SUPPORT"/Recovery/*.md || [ $n = 0 ]; do sleep 0.1; n=$((n - 1)); done
     kill -9 "$(app_pid)" 2>/dev/null || true
   fi
   finish 10 $t-1 || true

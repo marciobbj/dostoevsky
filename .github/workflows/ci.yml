@@ -245,14 +245,21 @@ jobs:
 
       - name: E2E logs
         if: failure()
+        # The logs, not the built apps and disk images beside them: those took the upload past 9 minutes.
+        timeout-minutes: 10
         uses: actions/upload-artifact@v4
         with:
           name: e2e
-          path: target/e2e/
+          path: |
+            target/e2e/scratch/
+            target/e2e/update-scratch/
+            !target/e2e/**/*.app/**
+            !target/e2e/**/*.dmg
           if-no-files-found: ignore
 
       - name: Flow screenshots
         if: always()
+        timeout-minutes: 10
         uses: actions/upload-artifact@v4
         with:
           name: flows
