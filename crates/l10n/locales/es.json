@@ -1084,7 +1084,6 @@
   "Put Back": "Devolver",
   "Select some text to cut it": "Selecciona texto para cortarlo",
   "This change moved a cut between two files: undo it in the other file first": "Este cambio movió un recorte entre dos archivos: deshazlo primero en el otro archivo",
-  "cuts are left out · groups count the variant showing": "los recortes no cuentan · los grupos cuentan la variante visible",
   "Couldn't read the project's cuts ({path}): {error}": "No se pudieron leer los recortes del proyecto ({path}): {error}",
   "Couldn't save the project's cuts: {error}": "No se pudieron guardar los recortes del proyecto: {error}",
   "Cuts": "Recortes",

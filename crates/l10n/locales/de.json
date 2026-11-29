@@ -1084,7 +1084,6 @@
   "Put Back": "Zurücklegen",
   "Select some text to cut it": "Text auswählen, um ihn auszuschneiden",
   "This change moved a cut between two files: undo it in the other file first": "Diese Änderung hat einen Schnipsel zwischen zwei Dateien verschoben: zuerst in der anderen Datei widerrufen",
-  "cuts are left out · groups count the variant showing": "Schnipsel zählen nicht · Gruppen zählen die gezeigte Variante",
   "Couldn't read the project's cuts ({path}): {error}": "Die Schnipsel des Projekts ließen sich nicht lesen ({path}): {error}",
   "Couldn't save the project's cuts: {error}": "Die Schnipsel des Projekts ließen sich nicht sichern: {error}",
   "Cuts": "Schnipsel",

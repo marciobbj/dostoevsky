@@ -1084,7 +1084,6 @@
   "Put Back": "Remettre",
   "Select some text to cut it": "Sélectionnez du texte pour le couper",
   "This change moved a cut between two files: undo it in the other file first": "Ce changement a déplacé une chute entre deux fichiers : annulez-le d’abord dans l’autre fichier",
-  "cuts are left out · groups count the variant showing": "les chutes ne comptent pas · les groupes comptent la variante affichée",
   "Couldn't read the project's cuts ({path}): {error}": "Impossible de lire les chutes du projet ({path}) : {error}",
   "Couldn't save the project's cuts: {error}": "Impossible d’enregistrer les chutes du projet : {error}",
   "Cuts": "Chutes",

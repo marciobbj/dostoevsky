@@ -1084,7 +1084,6 @@
   "Put Back": "Rimetti",
   "Select some text to cut it": "Seleziona del testo per tagliarlo",
   "This change moved a cut between two files: undo it in the other file first": "Questa modifica ha spostato un ritaglio tra due file: annullala prima nell’altro file",
-  "cuts are left out · groups count the variant showing": "i ritagli non contano · i gruppi contano la variante mostrata",
   "Couldn't read the project's cuts ({path}): {error}": "Impossibile leggere i ritagli del progetto ({path}): {error}",
   "Couldn't save the project's cuts: {error}": "Impossibile salvare i ritagli del progetto: {error}",
   "Cuts": "Ritagli",

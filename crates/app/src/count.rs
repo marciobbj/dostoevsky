@@ -159,7 +159,6 @@ impl Workspace {
                     .tooltip(|_, cx| cx.new(|_| crate::workspace::Tip::new(tr!("higher is easier · 0–100"), None)).into())
                     .test_support(),
             );
-        let note = tr!("cuts are left out · groups count the variant showing");
 
         let panel = div()
             .id("count")
@@ -190,7 +189,6 @@ impl Workspace {
                     .when(in_project, |d| d.child(div().text_size(px(10.5)).text_color(c(theme::faint())).child(tr!("notes not counted")))),
             )
             .child(table)
-            .child(div().mt(px(3.)).text_size(px(10.5)).line_height(px(15.)).text_color(c(theme::faint())).child(note))
             .child(div().h(px(1.)).my(px(9.)).bg(c(theme::menu_sep())))
             .child(
                 div()

@@ -1157,7 +1157,6 @@
   "Put Back": "Вернуть на место",
   "Select some text to cut it": "Выделите текст, чтобы вырезать его",
   "This change moved a cut between two files: undo it in the other file first": "Это изменение перенесло вырезку между двумя файлами: сначала отмените его в другом файле",
-  "cuts are left out · groups count the variant showing": "вырезки не считаются · у групп считается видимый вариант",
   "Couldn't read the project's cuts ({path}): {error}": "Не удалось прочитать вырезки проекта ({path}): {error}",
   "Couldn't save the project's cuts: {error}": "Не удалось сохранить вырезки проекта: {error}",
   "Cuts": "Вырезки",
