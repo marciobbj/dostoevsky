@@ -2,6 +2,10 @@
 
 Context for AI coding agents (and people) working on Dostoevsky. `CLAUDE.md` is a link to this file.
 
+## Commits
+
+When a change is done and verified, commit it at once, without asking and without waiting to be told. Stage only the files you changed; leave anything else in the working tree alone. The message is one prose sentence saying what the app now does (see `git log`), no prefix, no body.
+
 ## Build & Test
 
 Rust is pinned by `rust-toolchain.toml` (1.99.1; gpui-pre needs ≥ 1.95).
