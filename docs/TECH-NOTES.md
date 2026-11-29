@@ -452,7 +452,8 @@ decisions behind it: `internal/mockups/auto-update.html`.
   Now* still check, download and offer Restart.
 - **The check:** 10 s after launch, then every 6 hours while it runs (1, 2, 4 h after a failure),
   a GET of `https://dostoevsky.app/version.json` with no cookies or identifiers and a User-Agent of
-  `Dostoevsky/<version>`. `DOSTOEVSKY_UPDATES_URL` points it elsewhere.
+  `Dostoevsky/<version>`. `DOSTOEVSKY_UPDATES_URL` points it elsewhere. The server counts these
+  requests by day and version and records nothing else, no address (the privacy page says so).
 - **The feed:** `version.json` v2, written by `internal/scripts/build_site.sh` from the newest
   release: v1's `version`, `url`, `dmg`, `min_macos` (1.0.x reads them and shows Download), plus
   `notes` and one entry per system, `mac` and `windows`: `{url, size, sha256, sig, min_os}`.
