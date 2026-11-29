@@ -214,6 +214,23 @@ mod tests {
         run(Command::new("/usr/bin/codesign").args(["--force", "--sign", "-"]).arg(at)).unwrap();
     }
 
+    /// `hdiutil create` fails now and then on a CI runner, saying nothing; the next try lands.
+    fn create_dmg(src: &Path, dmg: &Path) {
+        let mut last = None;
+        for _ in 0..3 {
+            let made = run(Command::new("/usr/bin/hdiutil").args(["create", "-quiet", "-volname", "Dostoevsky", "-format", "UDZO", "-srcfolder"]).arg(src).arg(dmg));
+            match made {
+                Ok(_) => return,
+                Err(e) => {
+                    let _ = std::fs::remove_file(dmg);
+                    last = Some(e);
+                    std::thread::sleep(Duration::from_secs(1));
+                }
+            }
+        }
+        panic!("hdiutil create: {}", last.unwrap());
+    }
+
     fn test_trust() -> Trust {
         Trust { keys: vec![], mac_team: None, allow_http: true }
     }
@@ -245,7 +262,7 @@ mod tests {
         fake_app(&src.join("Dostoevsky.app"), "1.2.0");
         std::os::unix::fs::symlink("/Applications", src.join("Applications")).unwrap();
         let dmg = d.join("Dostoevsky-1.2.0.dmg");
-        run(Command::new("/usr/bin/hdiutil").args(["create", "-quiet", "-volname", "Dostoevsky", "-format", "UDZO", "-srcfolder"]).arg(&src).arg(&dmg)).unwrap();
+        create_dmg(&src, &dmg);
 
         assert!(stage_dmg(&dmg, &installed, "1.3.0", &test_trust()).is_err(), "a version the feed didn't promise");
         assert!(!staged_path(&installed, "1.3.0").exists());
