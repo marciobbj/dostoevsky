@@ -258,7 +258,9 @@ Latin and Cyrillic, left to right, so the text engine needed nothing.
 - **Write whole phrases.** A noun slotted into a phrase breaks gender and case, so menus have one
   key per project kind ("New Chapter", "New Day"). `{count}` is a number already grouped
   (thousands: a comma in English, a no-break space elsewhere). "one"/"them" choices are plain
-  keys picked by `n == 1`, not plurals: Russian's "one" form also serves 21.
+  keys picked by `n == 1`, not plurals: Russian's "one" form also serves 21. A word shortened in
+  a label takes no full stop, whatever the language's habit in prose: "Вкл"/"Выкл", "{n} гл",
+  "Min", "cap", never "Вкл." or "Kap.".
 - **Each system's words** (`os_text.rs`): the English itself differs by system, chosen at
   runtime as whole phrases: "Show in Finder" / "Show in File Explorer" / "Show in the file
   manager"; the Trash / the Recycle Bin; "in Keychain" / "in Credential Manager" / "in the

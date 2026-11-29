@@ -787,7 +787,7 @@
   "return names it · esc cancels": "Return benennt · esc bricht ab",
   "saved": "gesichert",
   "saved in the folder": "im Ordner gesichert",
-  "saved {n} min ago": "vor {n} Min. gesichert",
+  "saved {n} min ago": "vor {n} Min gesichert",
   "saved {n} s ago": "vor {n} s gesichert",
   "searching…": "suche …",
   "selection": "Auswahl",
@@ -891,7 +891,7 @@
   "{folder}/ (new)": "{folder}/ (neu)",
   "{hint} · ease {score} now": "{hint} · Lesbarkeit jetzt {score}",
   "{keys}: bad action": "{keys}: ungültige Aktion",
-  "{minutes} min": "{minutes} Min.",
+  "{minutes} min": "{minutes} Min",
   "{model} · limited uses a day": "{model} · begrenzt pro Tag",
   "{model} · {got} of {n}": "{model} · {got} von {n}",
   "{names}, and {more} more": "{names} und {more} weitere",
@@ -904,9 +904,9 @@
     "{n} Alternativgruppe hat ihre Stelle verloren.",
     "{n} Alternativgruppen haben ihre Stelle verloren."
   ],
-  "{n} ch.": [
-    "{n} Kap.",
-    "{n} Kap."
+  "{n} ch": [
+    "{n} Kap",
+    "{n} Kap"
   ],
   "{n} chapter": [
     "{n} Kapitel",

@@ -839,7 +839,7 @@ impl Workspace {
         match &f.whole {
             Some(b) => {
                 let w = b.words();
-                what.push((true, tr!("Whole book").to_string(), format!("{} · {}", group_thousands(w), trn!("{n} ch.", "{n} ch.", b.chapters.len(), n = b.chapters.len())), true));
+                what.push((true, tr!("Whole book").to_string(), format!("{} · {}", group_thousands(w), trn!("{n} ch", "{n} ch", b.chapters.len(), n = b.chapters.len())), true));
             }
             None => what.push((true, tr!("Whole book").to_string(), tr!("not a book").to_string(), false)),
         }

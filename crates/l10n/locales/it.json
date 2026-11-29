@@ -856,8 +856,8 @@
     "{count} capitoli"
   ],
   "{count} char": [
-    "{count} car.",
-    "{count} car."
+    "{count} car",
+    "{count} car"
   ],
   "{count} entry": [
     "{count} pagina",
@@ -904,9 +904,9 @@
     "{n} gruppo di alternative ha perso il suo posto.",
     "{n} gruppi di alternative hanno perso il loro posto."
   ],
-  "{n} ch.": [
-    "{n} cap.",
-    "{n} cap."
+  "{n} ch": [
+    "{n} cap",
+    "{n} cap"
   ],
   "{n} chapter": [
     "{n} capitolo",
