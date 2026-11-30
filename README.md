@@ -35,8 +35,10 @@ Free and open source. Website: [dostoevsky.app](https://dostoevsky.app).
 ## Get it
 
 - **Download** the `.dmg` from [Releases](https://github.com/meroving/dostoevsky/releases/latest):
-  universal (Apple silicon and Intel), macOS 13 or later, signed and notarized. It can check for
-  new versions once a day if you say yes when it asks.
+  universal (Apple silicon and Intel), macOS 13 or later, signed and notarized. It updates itself
+  (Preferences → General → Update automatically).
+- **Windows**: the `.msi` from the same release, Windows 10 or later, 64-bit. It isn't signed yet,
+  so Windows says the publisher is unknown: choose *More info* → *Run anyway*.
 - **Homebrew**: `brew install meroving/tap/dostoevsky`, and `brew upgrade` for new versions.
 - **Beta** builds on [TestFlight](https://testflight.apple.com/join/Aeg1FKmD).
 - Or build it yourself: see [Build and run](#build-and-run).
