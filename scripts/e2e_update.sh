@@ -61,7 +61,18 @@ publish() {
   codesign --force --options runtime --entitlements packaging/entitlements.plist --sign - "$stage/Dostoevsky.app" 2>/dev/null
   ln -s /Applications "$stage/Applications"
   local dmg="$SCRATCH/feed/Dostoevsky-$v.dmg"
-  hdiutil create -quiet -volname Dostoevsky -srcfolder "$stage" -format UDZO "$dmg"
+  local attempt
+  for attempt in 1 2 3; do
+    if hdiutil create -quiet -volname Dostoevsky -srcfolder "$stage" -format UDZO "$dmg"; then
+      break
+    fi
+    rm -f "$dmg"
+    if [ "$attempt" = 3 ]; then
+      echo "hdiutil create failed three times: $dmg" >&2
+      return 1
+    fi
+    sleep 1
+  done
   local asset
   asset="$(DOSTOEVSKY_UPDATE_SECRET="${2:-$SECRET}" DOSTOEVSKY_UPDATE_ANY_KEY=1 "$SIGN" "$v" mac "$dmg" "http://127.0.0.1:$PORT/$(basename "$dmg")" 13.0)"
   printf '{"version":"%s","url":"https://example.org/release","mac":%s}\n' "$v" "$asset" > "$SCRATCH/feed/version.json"
