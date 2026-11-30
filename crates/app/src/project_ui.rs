@@ -116,7 +116,7 @@ impl Render for RowDrag {
 const ROW_H: f32 = 24.;
 const HEAD_H: f32 = 29.;
 const OVERSCAN: f32 = 240.;
-/// The list's room under the kind label, as the File panel's list has.
+/// The list's room above its first row, as the File panel's list has.
 const LIST_PT: f32 = 14.;
 
 fn row_height(row: &Row) -> f32 {
@@ -1673,7 +1673,6 @@ impl Workspace {
             EditTarget::Rename(q) => (None, Some(q.clone()), e.field.clone()),
         });
         let title = project::spoken(&project::folder_name(&p.tree.root));
-        let kind_label = format!("{} ▾", kind.word());
         let focus = p.focus.clone();
         let scroll = p.scroll.clone();
 
@@ -2000,7 +1999,7 @@ impl Workspace {
             .track_focus(&focus)
             .flex()
             .flex_col()
-            .pt(px(160. - workspace::HEADER_H))
+            .pt(px(144. - workspace::HEADER_H))
             .px(px(20.))
             .pb(px(crate::panel_foot::PANEL_PB))
             .gap_3()
@@ -2012,34 +2011,43 @@ impl Workspace {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(workspace::resize_handle(side.edge()))
             .child(strip)
+            // The name opens the project's settings; a type of its own shows its mark beside it.
             .child(
                 div()
                     .id("project-title")
+                    .group("project-title")
                     .absolute()
                     .top(px(76.))
                     .left(px(24.))
                     .right(px(18.))
-                    .truncate()
+                    .h(px(24.))
+                    .flex()
+                    .items_center()
+                    .gap(px(7.))
+                    .cursor_pointer()
                     .font_family(theme::hand())
                     .text_size(theme::hand_px(23.))
                     .text_color(c(theme::text_2()))
-                    .child(title)
-                    .test_support(),
-            )
-            .child(
-                div()
-                    .id("project-kind")
-                    .absolute()
-                    .top(px(106.))
-                    .left(px(24.))
-                    .cursor_pointer()
-                    .text_size(px(10.5))
-                    .text_color(c(theme::faint()))
-                    .hover(|d| d.text_color(c(theme::muted())))
+                    .hover(|d| d.text_color(c(theme::text())))
                     .role(Role::Button)
-                    .aria_label(kind_label.clone())
+                    .aria_label(title.clone())
+                    .tooltip(workspace::tip(tr!("Project Settings…"), Box::new(ProjectSettings)))
                     .on_click(cx.listener(|this, _, w, cx| this.show_project_settings(&ProjectSettings, w, cx)))
-                    .child(kind_label)
+                    .when(kind != Kind::Folder, |d| {
+                        d.child(
+                            div().id("project-mark").flex_none().test_support().child(
+                                svg()
+                                    .path(match kind {
+                                        Kind::Book => "chrome/book.svg",
+                                        _ => "chrome/journal.svg",
+                                    })
+                                    .size(px(14.))
+                                    .text_color(c(theme::muted()))
+                                    .group_hover("project-title", |s| s.text_color(c(theme::accent()))),
+                            ),
+                        )
+                    })
+                    .child(div().min_w_0().truncate().child(title))
                     .test_support(),
             )
             .child(body)

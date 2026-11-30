@@ -49,15 +49,6 @@ impl Kind {
             Kind::Folder => tr!("Files"),
         }
     }
-
-    /// Translated, for the panel; [`Kind::key`] is the file's word.
-    pub fn word(self) -> &'static str {
-        match self {
-            Kind::Book => tr!("book"),
-            Kind::Journal => tr!("journal"),
-            Kind::Folder => tr!("folder"),
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

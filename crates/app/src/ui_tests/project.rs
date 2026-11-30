@@ -238,6 +238,7 @@ fn a_journal_opens_on_today_with_its_date() {
     let mut ui = Ui::open_folder(&d.0);
     assert_eq!(ui.read(|ws, _| ws.project_kind()), Some(Kind::Journal));
     ui.keys("escape"); // the first-open sheet; the list under it doesn't take clicks
+    assert!(ui.has_element("project-mark"), "a journal's mark beside the name");
     let today = d.0.join(crate::project::Day::today().file_name());
     let date = today_heading(crate::project::DateHeading::Long);
     assert_eq!(path_of(&ui).as_ref(), Some(&today));
@@ -334,7 +335,7 @@ fn the_date_takes_the_form_project_settings_chose() {
 fn a_book_has_no_date_row() {
     let d = book();
     let mut ui = Ui::open_folder(&d.0);
-    ui.click_id("project-kind");
+    ui.click_id("project-title");
     assert!(!ui.has_element(("settings-date", 0usize)));
 }
 
@@ -1190,8 +1191,11 @@ fn project_settings_change_the_type_and_rename_nothing() {
     let d = book();
     let before = names(&d.0);
     let mut ui = Ui::open_folder(&d.0);
-    assert_eq!(ui.element("project-kind").label(), Some("book ▾"));
-    ui.click_id("project-kind");
+    // The name opens the settings; a type of the project's own shows its mark beside it.
+    let name = crate::project::spoken(&ui.read(|ws, _| ws.project_name()).expect("a project"));
+    assert_eq!(ui.element("project-title").label(), Some(name.as_str()));
+    assert!(ui.has_element("project-mark"), "a book's mark");
+    ui.click_id("project-title");
     assert_eq!(ui.sheet(), Some("prefs"));
     assert!(ui.has_element("project-settings-name"), "on the Project section");
     ui.click_id(("project-type", 2usize));
@@ -1201,11 +1205,13 @@ fn project_settings_change_the_type_and_rename_nothing() {
     ui.keys("escape");
     assert_eq!(ui.sheet(), None);
     assert!(!ui.has_element("notes-section"));
-    ui.click_id("project-kind");
+    assert!(!ui.has_element("project-mark"), "a plain folder is no type of its own");
+    ui.click_id("project-title");
     ui.click_id(("project-type", 0usize));
     ui.keys("escape");
     assert_eq!(ui.read(|ws, _| ws.project_kind()), Some(Kind::Book));
     assert!(ui.has_element("notes-section"), "a book again, notes/ is its notes again");
+    assert!(ui.has_element("project-mark"));
     assert_eq!(names(&d.0), before);
 }
 
@@ -1533,7 +1539,7 @@ fn theme_menu(prefs: &crate::prefs::Prefs, own: Option<&str>) -> Vec<(String, bo
 fn a_project_has_a_theme_of_its_own() {
     let d = book();
     let mut ui = Ui::open_folder(&d.0);
-    ui.click_id("project-kind");
+    ui.click_id("project-title");
     assert!(ui.has_element("project-settings-name"));
     assert_eq!(ui.element("project-theme-default").selected(), Some(true), "follows General until chosen");
     assert!(!ui.has_element("own-theme-note"));
@@ -1606,7 +1612,7 @@ fn a_plain_folder_keeps_its_theme_on_this_computer() {
     d.file("keep-the-words.md", "b\n");
     let mut ui = Ui::open_folder(&d.0);
     ui.keys("escape"); // the first-open sheet
-    ui.click_id("project-kind");
+    ui.click_id("project-title");
     ui.click_id("project-theme-aurora");
     assert!(!d.0.join(".dostoevsky").exists(), "a plain folder stays untouched");
     assert_eq!(crate::files::project_memory(&d.0).theme.as_deref(), Some("aurora"));
@@ -1624,7 +1630,7 @@ fn a_theme_that_is_gone_reads_as_default() {
     std::fs::write(d.0.join(".dostoevsky"), "kind = \"book\"\nnotes = \"notes\"\ntheme = \"from-another-mac\"\n").unwrap();
     let mut ui = Ui::open_folder(&d.0);
     assert_eq!(crate::theme::palette().bg, dark_paper("dostoevsky"));
-    ui.click_id("project-kind");
+    ui.click_id("project-title");
     assert_eq!(ui.element("project-theme-default").selected(), Some(true));
     assert_eq!(theme_of(&d).as_deref(), Some("from-another-mac"), "the line stays until the project chooses again");
 }
