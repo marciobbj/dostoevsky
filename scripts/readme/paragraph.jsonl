@@ -1,4 +1,5 @@
 {"action": "page::ToggleLayer"}
+{"wait": 300}
 {"hover": {"group": 4}}
 {"keys": "down"}
 {"wait": 600}
