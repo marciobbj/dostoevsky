@@ -5,6 +5,7 @@ use gpui_kit::*;
 use l10n::{tr, trn};
 
 use crate::actions::*;
+use crate::context_menu::ContextMenu;
 use crate::theme::{self, c, ca};
 use crate::workspace::{self, Tip, Workspace};
 
@@ -18,6 +19,18 @@ pub type Recent = (PathBuf, String, &'static str);
 /// Its lists are read when it opens, not on every frame.
 pub struct FilePanel {
     pub recent: Vec<Recent>,
+}
+
+pub(crate) fn forget_recent(path: &Path, cx: &mut App) {
+    crate::files::remove_recent(path);
+    for (_, ws) in crate::workspaces(cx) {
+        ws.update(cx, |ws, cx| {
+            if let Some(panel) = ws.file_panel.as_mut() {
+                panel.recent.retain(|(p, _, _)| p != path);
+            }
+            cx.notify();
+        });
+    }
 }
 
 pub fn recent_entries(skip: &[&Path]) -> Vec<Recent> {
@@ -235,9 +248,15 @@ impl Workspace {
             list = list.child(div().id("recent-empty").px(px(4.)).h(px(24.)).flex().items_center().text_size(px(12.5)).text_color(c(theme::faint())).child(tr!("nothing opened yet")).test_support());
         }
         for (i, (p, name, kind)) in recent.into_iter().enumerate() {
+            let path_click = p.clone();
             list = list.child(
                 row(SharedString::from(format!("recent-{i}")), name, Some(kind))
-                    .on_click(move |_, _, cx| crate::open_path(p.clone(), cx))
+                    .on_click(move |_, _, cx| crate::open_path(path_click.clone(), cx))
+                    .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.context_menu = Some(ContextMenu::recent_item(p.clone(), e.position));
+                        cx.notify();
+                    }))
                     .test_support(),
             );
         }

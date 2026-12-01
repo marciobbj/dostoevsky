@@ -34,6 +34,7 @@ pub enum Command {
     /// Into the book, the journal, or out of the notes folder.
     AddToList(std::path::PathBuf),
     OpenRecent(std::path::PathBuf),
+    RemoveRecent(std::path::PathBuf),
     Cut(crate::cuts_panel::CutRef, crate::cuts_panel::CutOp),
     Trace(doc_model::CutId, crate::cuts::TraceOp),
     Comment(doc_model::CommentId, crate::comments::CommentOp),
@@ -364,6 +365,37 @@ impl ContextMenu {
         ContextMenu { at, heading: None, items, up: true }
     }
 
+    /// Context menu for a recent item in the file panel or open menu.
+    pub fn recent_item(path: std::path::PathBuf, at: Point<Pixels>) -> Self {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string());
+        let items = vec![
+            Some(Item {
+                label: tr!("Open").into(),
+                shortcut: None,
+                keys: None,
+                command: Some(Command::OpenRecent(path.clone())),
+                badge: None,
+            }),
+            None,
+            Some(Item {
+                label: crate::os_text::show_in_file_manager().into(),
+                shortcut: None,
+                keys: None,
+                command: Some(Command::ShowInFinder(path.clone())),
+                badge: None,
+            }),
+            None,
+            Some(Item {
+                label: tr!("Remove from Recent List").into(),
+                shortcut: None,
+                keys: None,
+                command: Some(Command::RemoveRecent(path)),
+                badge: None,
+            }),
+        ];
+        ContextMenu { at, heading: Some((name.into(), false)), items, up: false }
+    }
+
     /// `active`: the row is the version showing, which ⌘⌫ in the empty field removes.
     /// `cut`: a version without the words, which can't be edited or made the original.
     /// `without`: the original's row offers a version without it (a word group that has none).
@@ -594,7 +626,7 @@ impl Workspace {
                 Some(it) => {
                     let enabled = it.command.is_some();
                     let keys = it.shortcut.as_ref().and_then(|a| shortcut_label(a.as_ref(), cx)).or(it.keys.map(crate::os_text::key));
-                    div()
+                    let mut item_div = div()
                         .id(("menu", i))
                         .flex()
                         .items_center()
@@ -616,8 +648,16 @@ impl Workspace {
                                     div().px(px(4.)).rounded(px(3.)).border_1().border_color(c(theme::menu_badge_line())).text_color(c(theme::menu_badge_text())).text_size(px(9.)).child(b)
                                 })),
                         )
-                        .children(keys.map(|k| div().text_color(c(theme::menu_key())).child(k)))
-                        .into_any_element()
+                        .children(keys.map(|k| div().text_color(c(theme::menu_key())).child(k)));
+                    if let Some(Command::OpenRecent(path)) = &it.command {
+                        let path = path.clone();
+                        item_div = item_div.on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.context_menu = Some(ContextMenu::recent_item(path.clone(), e.position));
+                            cx.notify();
+                        }));
+                    }
+                    item_div.test_support().into_any_element()
                 }
             })
             .collect();
@@ -736,6 +776,7 @@ impl Workspace {
             Some(Command::AddToList(path)) => self.add_to_list(&path, window, cx),
             // Opening looks at every window, this one too, which is mid-update here: wait.
             Some(Command::OpenRecent(path)) => cx.defer(move |cx| crate::open_path(path, cx)),
+            Some(Command::RemoveRecent(path)) => cx.defer(move |cx| crate::panel_foot::forget_recent(&path, cx)),
             Some(Command::Cut(at, op)) => self.cut_op(at, op, window, cx),
             Some(Command::Trace(id, op)) => self.trace_op(id, op, window, cx),
             Some(Command::Comment(id, op)) => self.comment_op(id, op, window, cx),

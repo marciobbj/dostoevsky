@@ -82,6 +82,51 @@ fn open_menu_opens_a_recent_project_and_file() {
 }
 
 #[test]
+fn open_menu_removes_a_recent_folder_from_the_list_only() {
+    let d = book();
+    let stories = TempDir::new("foot-forget-folder");
+    stories.file("01-intro.md", "# Intro\n\nA story.\n");
+    crate::files::add_recent(&stories.0);
+    let mut ui = Ui::open_folder(&d.0);
+    if !ui.read(|ws, _| ws.panel_open()) {
+        ui.click_id("panel");
+    }
+    ui.click_id("foot-open");
+    let name = stories.0.file_name().unwrap().to_string_lossy().into_owned();
+    let i = ui.read(|ws, _| {
+        ws.context_menu.as_ref().unwrap().items.iter().position(|it| it.as_ref().is_some_and(|it| it.label.as_ref() == name)).unwrap()
+    });
+    let b = ui.element(("menu", i)).bounds();
+    ui.click(b.center(), gpui_kit::MouseButton::Right);
+    assert!(ui.menu_labels().contains(&"Remove from Recent List".to_string()));
+    ui.menu("Remove from Recent List");
+    assert!(stories.0.exists());
+    assert!(stories.0.join("01-intro.md").exists());
+    assert!(!crate::files::recent().contains(&stories.0));
+    ui.click_id("foot-open");
+    assert!(!ui.menu_labels().contains(&name));
+}
+
+#[test]
+fn file_panel_removes_a_recent_file_from_the_list_only() {
+    let dir = TempDir::new("foot-forget-current");
+    let current = dir.file("current.md", DOC);
+    let other = TempDir::new("foot-forget-file");
+    let letter = other.file("letter-to-m.md", DOC);
+    crate::files::add_recent(&letter);
+    let mut ui = Ui::open_file(&current);
+    ui.click_id("panel");
+    let b = ui.element("recent-0").bounds();
+    ui.click(b.center(), gpui_kit::MouseButton::Right);
+    assert!(ui.menu_labels().contains(&"Remove from Recent List".to_string()));
+    ui.menu("Remove from Recent List");
+    assert_eq!(std::fs::read_to_string(&letter).unwrap(), DOC);
+    assert!(!crate::files::recent().contains(&letter));
+    assert!(ui.read(|ws, _| ws.file_panel.as_ref().is_some_and(|f| f.recent.is_empty())));
+    assert!(ui.has_element("recent-empty"));
+}
+
+#[test]
 fn save_button_and_its_dot() {
     let dir = TempDir::new("foot-save");
     let path = dir.file("letter.md", DOC);

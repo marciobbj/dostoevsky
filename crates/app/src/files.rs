@@ -322,6 +322,14 @@ pub fn add_recent(path: &Path) -> Vec<PathBuf> {
     list
 }
 
+/// Removes a path from the recent list.
+pub fn remove_recent(path: &Path) -> Vec<PathBuf> {
+    let mut list = recent();
+    list.retain(|p| p != path);
+    save_recent(&list);
+    list
+}
+
 fn save_recent(list: &[PathBuf]) {
     if let Some(d) = support_dir() {
         let _ = fs::create_dir_all(&d);
