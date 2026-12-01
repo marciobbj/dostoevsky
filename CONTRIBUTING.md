@@ -6,19 +6,21 @@ first so we can agree on the shape before you write the code.
 
 ## Build and test
 
-You need macOS 13 or later and `rustup`. `rust-toolchain.toml` pins the compiler, so the
-first build installs the right one.
+You need `rustup` and macOS 13 or later, Windows 10 or later (with the MSVC build tools) or
+Linux. `rust-toolchain.toml` pins the compiler, so the first build installs the right one. The
+flows and the bundle test drive the real app offscreen, so they run on a Mac only.
 
 ```bash
 cargo run -p dostoevsky [file.md | folder…]     # the app
 cargo test --workspace                          # unit, property and headless app tests
 cargo clippy --all-targets -- -D warnings       # must be clean
-scripts/run_flows.sh                            # PRD §7 flows against the real app
-scripts/e2e_bundle.sh                           # the bundled app, opened like Finder does
+scripts/run_flows.sh                            # PRD §7 flows against the real app (Mac)
+scripts/e2e_bundle.sh                           # the bundled app, opened like Finder does (Mac)
 ```
 
-CI runs all of these on every pull request (`.github/workflows/ci.yml`). More commands, and
-what each crate does, are in [CLAUDE.md](CLAUDE.md) and the [README](README.md).
+CI runs all of these on every pull request (`.github/workflows/ci.yml`), and clippy and the
+tests on Windows and Linux too. More commands, and what each crate does, are in
+[CLAUDE.md](CLAUDE.md) and the [README](README.md).
 
 ## Rules that matter here
 
@@ -31,8 +33,10 @@ what each crate does, are in [CLAUDE.md](CLAUDE.md) and the [README](README.md).
   meant to look different must leave every screenshot identical. If you do mean to change
   the look, say so in the pull request, look at `target/flows/*.diff.png`, and update the
   baselines with `UPDATE_BASELINES=1 scripts/run_flows.sh` in the same commit.
-- **No network by default.** The app makes no requests unless the writer asks for AI.
-  No telemetry, no analytics, no update pings.
+- **No network by default.** The app makes no requests unless the writer asks for AI, apart
+  from the `.dmg` and `.msi` builds' update check (one anonymous GET of `version.json`, which
+  *Update automatically* turns off; [TECH-NOTES §14](docs/TECH-NOTES.md)). No telemetry, no
+  analytics.
 - In `crates/app` test modules, import items explicitly: `use super::*` brings in GPUI's
   `test` macro and breaks `#[test]`.
 
@@ -101,6 +105,7 @@ where agents tend to go wrong here.
 
 ## Reporting bugs
 
-Use the bug template. The most useful reports have the macOS version, the steps, and, if a
-file misbehaves, a copy of it (strip anything private) or its source view (⌥⌘U).
+Use the bug template. The most useful reports have the system and its version, the steps,
+and, if a file misbehaves, a copy of it (strip anything private) or its source view (⌥⌘U, or
+Ctrl+U on Windows).
 Security problems go through [SECURITY.md](SECURITY.md), not public issues.

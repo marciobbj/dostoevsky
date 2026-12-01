@@ -23,14 +23,14 @@ body:
     id: version
     attributes:
       label: Dostoevsky version
-      description: Dostoevsky → About Dostoevsky, or the commit if you built it.
+      description: Dostoevsky → About Dostoevsky (Help → About Dostoevsky on Windows), or the commit if you built it.
     validations:
       required: true
   - type: input
-    id: macos
+    id: system
     attributes:
-      label: macOS version
-      placeholder: "macOS 15.3, Apple silicon"
+      label: System and version
+      placeholder: "macOS 15.3, Apple silicon / Windows 11 24H2"
     validations:
       required: true
   - type: dropdown
@@ -40,9 +40,11 @@ body:
       options:
         - Mac App Store
         - .dmg from the website or GitHub
+        - .msi from the website or GitHub (Windows)
+        - Homebrew
         - Built from source
   - type: textarea
     id: file
     attributes:
       label: The file, if it's about a file
-      description: Paste its source view (⌘U → As saved) or attach a copy. Remove anything private first.
+      description: Paste its source view (⌥⌘U, or Ctrl+U on Windows, then As saved) or attach a copy. Remove anything private first.

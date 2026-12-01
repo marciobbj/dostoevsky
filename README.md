@@ -2,10 +2,11 @@
 
 <h1 align="center">Dostoevsky</h1>
 
-A [writing app for macOS](https://dostoevsky.app). While you write, it's a quiet page: no marks, the rest of the draft
-dimmed, the text hidden when someone's looking. When you edit, it keeps every version of a word,
-sentence or paragraph where it belongs. Hover over a phrase, press ↓, and read the next version
-in place. Nothing gets deleted: you choose later, with the real sentence around it.
+A [writing app for Mac and Windows](https://dostoevsky.app). While you write, it's a quiet page:
+no marks, the rest of the draft dimmed, the text hidden when someone's looking. When you edit,
+it keeps every version of a word, sentence or paragraph where it belongs. Hover over a phrase,
+press ↓, and read the next version in place. Nothing gets deleted: you choose later, with the
+real sentence around it.
 
 ![The page in editing mode: underlined groups, their dots, and the hover label on "struggle"](docs/screens/hero.png)
 
@@ -37,10 +38,12 @@ Free and open source. Website: [dostoevsky.app](https://dostoevsky.app).
 - **Download** the `.dmg` from [Releases](https://github.com/meroving/dostoevsky/releases/latest):
   universal (Apple silicon and Intel), macOS 13 or later, signed and notarized. It updates itself
   (Preferences → General → Update automatically).
-- **Windows**: the `.msi` from the same release, Windows 10 or later, 64-bit. It isn't signed yet,
-  so Windows says the publisher is unknown: choose *More info* → *Run anyway*.
+- **Windows**: the `.msi` from the same release, Windows 10 or later, 64-bit. It installs for you
+  alone (no administrator), opens `.md` files and updates itself like the `.dmg`. It isn't signed
+  yet, so Windows says the publisher is unknown: choose *More info* → *Run anyway*.
 - **Homebrew**: `brew install meroving/tap/dostoevsky`, and `brew upgrade` for new versions.
 - **Beta** builds on [TestFlight](https://testflight.apple.com/join/Aeg1FKmD).
+- **Linux** has no package yet; it builds and runs from source.
 - Or build it yourself: see [Build and run](#build-and-run).
 
 ---
@@ -75,9 +78,10 @@ when the selection goes or the window loses focus. It only paints: the file is u
 
 ![Private mode: the page as blurred ink, only the sentence with the caret readable](docs/screens/writing-private.png)
 
-Spelling is checked by macOS in every language you have set up, mixed in one file if that's how
-you write. *Check spelling* (Preferences → Writing) is Always, Editing only (writing mode stays
-unmarked) or Off.
+Spelling is checked by the system in every language you have set up, mixed in one file if that's
+how you write: macOS's checker on a Mac, Windows' own (the one Word and Edge share) on Windows.
+*Check spelling* (Preferences → Writing) is Always, Editing only (writing mode stays unmarked)
+or Off.
 
 **Sentences.** ⌃⌘← / ⌃⌘→ walk by sentence (⇧ selects), and ⌃⌘↑ grows the selection from a
 word to its group, its sentence, then its paragraph (⌃⌘↓ steps back). In editing, ⌥↑ / ⌥↓ move
@@ -94,10 +98,11 @@ itself. In a project there are columns for the chapter and the whole book.
 
 A **theme** is a pair, a light page and a dark one: Dostoevsky, Petersburg, Manuscript, White
 Nights and Aurora are built in. Preferences → General → *Appearance* picks Dark, Light or Match
-macOS (⌃⌘L switches by hand), and *Theme* picks the pair. *New* makes your own from three
+the system (⌃⌘L switches by hand), and *Theme* picks the pair. *New* makes your own from three
 colours a half (paper, ink and an accent) and says so when a pair gets hard to read;
-*Import a theme file…* reads a Dostoevsky or VS Code theme. Themes are plain JSON files
-([docs/THEMES.md](docs/THEMES.md)).
+*Import a theme file…* reads a Dostoevsky or VS Code theme. A project can keep a theme of its
+own (Preferences → Project → *Theme*), so a book and a journal open in different looks. Themes are
+plain JSON files ([docs/THEMES.md](docs/THEMES.md)).
 
 Fonts are IBM Plex Mono, JetBrains Mono, iA Writer Quattro or Literata, a serif, in four sizes
 (⌘= and ⌘− step through them, ⌘0 goes back to the default), with five column widths and three line
@@ -111,7 +116,7 @@ opacity for a blurred-glass window.
 Preferences (⌘,) have five sections: General (language, theme, files, keyboard), Page (the
 font and the column, shown on a sample of your own document, or a passage from Dostoevsky when
 it's empty), Writing, Editing and AI, plus Project in a project window. The interface speaks
-English, Deutsch, Español, Français, Italiano, Português (Brasil) and Русский: it follows macOS,
+English, Deutsch, Español, Français, Italiano, Português (Brasil) and Русский: it follows the system,
 or pick one in General → *Language*.
 
 ![The light half of the Dostoevsky theme with the Cuts panel open](docs/screens/light.png)
@@ -220,7 +225,7 @@ export and the counts leave comments out; Word export can send them as Word comm
 AI is off until you set it up, and it only runs when you ask. It suggests and it marks. It
 never changes a word of yours by itself. The *Use AI* switch at the top of Preferences → AI
 turns it all off: the AI items leave the menus and the shortcuts, and Review keeps only the
-marks your Mac finds by itself.
+marks the app finds by itself.
 
 **Ideas (⌥⌘A, *Ask AI for ideas* in the panel, or `??`).** Five suggestions arrive in the group you're on, below
 yours, each marked with a small robot so you can tell them from your own. The model is sent the paragraph around
@@ -233,7 +238,7 @@ the next.
 
 **Review (⌥⌘L, or the Review tab of the left panel, in editing).** Three passes and Trim, each
 saying what it looks for. Choose one and press its Run; ↑↓ and ↩, or 1–4, from the keyboard. Hard to read
-and Word choice work without a model too: they mark what your Mac finds on its own (long and
+and Word choice work without a model too: they mark what the app finds on its own (long and
 passive sentences, echoes), and Fix mistakes and Trim wait until you set one up.
 
 ![The Review tab: Fix mistakes, Hard to read, Word choice and Trim](docs/screens/ai-menu.png)
@@ -252,7 +257,7 @@ buttons under each section act on all its rows and say how many (*Settle all on*
 ![Two fixes, each a word group showing the corrected word, listed in the Review tab](docs/screens/ai-lab-mistakes.png)
 
 **Hard to read** marks sentences that run long or in the passive voice at once (found on your
-Mac) and tangled ones when the model answers; **Word choice** marks a word used again a few
+computer) and tangled ones when the model answers; **Word choice** marks a word used again a few
 lines later at once, and words that jar when the model answers. Hard to read's row in the tab
 ends with the text's reading ease. The marks are amber, with a note in the margin, and each
 row leads to versions or alternatives you choose from (*Suggest versions*), to a comment of
@@ -268,10 +273,10 @@ its word), or *Cut N words*, which cuts them, one entry in the Cuts panel, so th
 
 **Setup (Preferences → AI).** Connect OpenRouter in one click (OAuth in the browser, no key
 to copy), add a key for OpenAI, Google Gemini (it has a free tier), Mistral or Groq, or use a model
-on your own Mac through Ollama or LM Studio. Any OpenAI-compatible server works (llama.cpp, Jan, MLX). Pick a *Quick* model for ideas and a *Deep* one for AI passes and trims,
+on your own computer through Ollama or LM Studio. Any OpenAI-compatible server works (llama.cpp, Jan, MLX). Pick a *Quick* model for ideas and a *Deep* one for AI passes and trims,
 from any of your services. The model menu opens with a search field: type a few letters of a name
-(`claude son`, `qwen 32`) and it lists the matching models of every service. Keys go in the macOS
-Keychain.
+(`claude son`, `qwen 32`) and it lists the matching models of every service. Keys go in the system's
+keychain: the macOS Keychain, or Windows' Credential Manager.
 
 ![Preferences → AI with OpenRouter and Ollama, and Quick and Deep models](docs/screens/ai-prefs.png)
 
@@ -280,7 +285,7 @@ Keychain.
 Open a folder and it becomes a project: a **book** (numbered chapters, in parts), a
 **journal** (one dated page a day; ⌘N goes to today), or a plain **folder**. Order lives
 in the file names and the type in a small `.dostoevsky` file, so the folder still makes sense
-in Finder, git or Obsidian. ⌘P opens the list, ↑/↓ flips through the chapters, dragging
+in Finder or Explorer, git or Obsidian. ⌘P opens the list, ↑/↓ flips through the chapters, dragging
 a chapter renames the files to match, and *+ new chapter* under the list adds one, its name
 already on the page as a heading. A book or journal can keep a notes folder (research, cut
 scenes) outside the text; drag a chapter into it and back. A plain folder is just its tree:
@@ -294,9 +299,10 @@ walks the whole book, opening the next chapter with a match.
 
 ![Find across the project: "landlady" in two files](docs/screens/project-find.png)
 
-The foot of the left panel has Open (recent documents and projects, New Project), Save, Show in
-Finder, Export and Settings. A project's type and notes folder are in Preferences → Project. A single file gets a Project tab too: its folder,
-one click to open that folder as a project, and your recent work.
+The foot of the left panel has Open (recent documents and projects, New Project; right-click
+one to drop it from the list), Save, Show in Finder (Explorer on Windows), Export and Settings.
+A project's type, theme and notes folder are in Preferences → Project. A single file gets a
+Project tab too: its folder, one click to open that folder as a project, and your recent work.
 
 ## One Markdown file
 
@@ -334,6 +340,11 @@ its folder.
 Every command has a shortcut and a menu item, and every binding can be changed in
 `~/.config/dostoevsky/keymap.json` (changes apply live). ⇧⌘K lists them all.
 
+On Windows the keys follow Windows: ⌘ is Ctrl, ⌥⌘ is Alt (Alt+A for AI ideas, Alt+M for a
+comment), ⌃⌘ is Alt+Shift, and ⌥ on the arrows is Ctrl. Print is Ctrl+P, so the left panel is
+Ctrl+Shift+P. The menus sit in the window's header (Alt or F10 reaches them from the keyboard),
+and the shortcuts sheet shows every key as Windows writes it.
+
 | Action | Keys | | Action | Keys |
 |---|---|---|---|---|
 | Next / previous version (pointer) | ↓ / ↑ | | Cut / put back | ⌘/ |
@@ -356,13 +367,15 @@ Every command has a shortcut and a menu item, and every binding can be changed i
 
 ## Build and run
 
-macOS 13 or later, Apple silicon or Intel. Rust is pinned by `rust-toolchain.toml`, so
-`rustup` installs the right version on the first build.
+macOS 13 or later (Apple silicon or Intel), Windows 10 or later (x64, with the MSVC build
+tools), or Linux. Rust is pinned by `rust-toolchain.toml`, so `rustup` installs the right
+version on the first build.
 
 ```bash
 cargo run -p dostoevsky [file.md | folder…]   # the app
 cargo test --workspace                        # unit, property and headless app tests
-scripts/bundle.sh                             # universal Dostoevsky.app and .dmg
+scripts/bundle.sh                             # macOS: universal Dostoevsky.app and .dmg
+scripts/msi.sh                                # Windows (Git Bash, WiX 5): the .msi
 ```
 
 The screenshots on this page come from the real app, rendered offscreen by
@@ -377,7 +390,9 @@ are in [AGENTS.md](AGENTS.md); the release checklist is [docs/RELEASE.md](docs/R
 | `crates/doc-model` | The document tree: groups and their versions, cuts, comments, undo. No UI |
 | `crates/doc-format` | The file format: parse, save, re-anchoring. No UI |
 | `crates/export` | The final text out: Markdown, plain text, HTML, Word and ePub writers. No UI |
+| `crates/pdf` | The final text's pages: the layout both systems share, and off the Mac the whole PDF engine. No UI |
 | `crates/ai` | One OpenAI-compatible client, prompts for ideas, AI passes and trims. No UI |
+| `crates/update` | Automatic updates: the feed, downloads, signatures, the installer step. No UI |
 | `crates/app` | The `dostoevsky` binary: the page, panels, menus, projects, preferences |
 
 Docs: [the file format](docs/FILE-FORMAT.md) · [technical notes](docs/TECH-NOTES.md) · [themes](docs/THEMES.md) · [releasing](docs/RELEASE.md)
