@@ -99,12 +99,53 @@ fn open_menu_removes_a_recent_folder_from_the_list_only() {
     let b = ui.element(("menu", i)).bounds();
     ui.click(b.center(), gpui_kit::MouseButton::Right);
     assert!(ui.menu_labels().contains(&"Remove from Recent List".to_string()));
-    ui.menu("Remove from Recent List");
+    let b = ui.element(("menu", 4usize)).bounds();
+    ui.click(b.center(), gpui_kit::MouseButton::Left);
     assert!(stories.0.exists());
     assert!(stories.0.join("01-intro.md").exists());
     assert!(!crate::files::recent().contains(&stories.0));
-    ui.click_id("foot-open");
+    // Back to the Open menu, without the row.
+    assert!(ui.menu_labels().contains(&"Open…".to_string()));
     assert!(!ui.menu_labels().contains(&name));
+    ui.keys("escape");
+    assert!(!ui.menu_open());
+}
+
+#[test]
+fn a_recent_items_menu_opens_over_the_open_menu() {
+    let d = book();
+    let stories = TempDir::new("foot-over-folder");
+    stories.file("01-intro.md", "# Intro\n\nA story.\n");
+    crate::files::add_recent(&stories.0);
+    let mut ui = Ui::open_folder(&d.0);
+    if !ui.read(|ws, _| ws.panel_open()) {
+        ui.click_id("panel");
+    }
+    ui.click_id("foot-open");
+    let open = ui.menu_labels();
+    let name = stories.0.file_name().unwrap().to_string_lossy().into_owned();
+    let i = open.iter().position(|l| *l == name).unwrap() + 1; // the separator before the recents
+    let row = ui.element(("menu", i)).bounds().center();
+    let item_menu = |ui: &mut Ui| {
+        ui.click(row, gpui_kit::MouseButton::Right);
+        assert!(ui.menu_labels().contains(&"Remove from Recent List".to_string()));
+        assert!(ui.has_element("context-menu-under"), "the Open menu stays drawn under it");
+    };
+
+    // Escape, then a press on the Open menu, close only the item's menu.
+    item_menu(&mut ui);
+    ui.keys("escape");
+    assert_eq!(ui.menu_labels(), open);
+    item_menu(&mut ui);
+    let under = ui.element("context-menu-under").bounds();
+    ui.click(gpui_kit::point(under.center().x, under.top() + gpui_kit::px(12.)), gpui_kit::MouseButton::Left);
+    assert_eq!(ui.menu_labels(), open);
+    assert!(crate::files::recent().contains(&stories.0));
+
+    // A press outside both closes both.
+    item_menu(&mut ui);
+    ui.click(gpui_kit::point(gpui_kit::px(1100.), gpui_kit::px(300.)), gpui_kit::MouseButton::Left);
+    assert!(!ui.menu_open());
 }
 
 #[test]
@@ -231,3 +272,4 @@ fn export_button_in_a_single_file() {
     ui.click_id("foot-export");
     assert_eq!(ui.sheet(), Some("export"));
 }
+

@@ -401,7 +401,7 @@ impl ContextMenu {
             None,
             op(tr!("Delete Comment").to_string(), Some("⌘⌫"), CommentOp::Delete),
         ];
-        ContextMenu { at, heading: None, items, up: false }
+        ContextMenu { at, heading: None, items, up: false, under: None }
     }
 }
 

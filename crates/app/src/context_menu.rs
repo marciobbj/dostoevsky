@@ -77,6 +77,9 @@ pub struct ContextMenu {
     pub items: Vec<Option<Item>>,
     /// Opens upward from `at`.
     pub up: bool,
+    /// The menu this one was opened from (a recent item's in the Open menu): it stays drawn
+    /// underneath and comes back when this one closes without running anything.
+    pub under: Option<Box<ContextMenu>>,
 }
 
 fn item(label: impl Into<SharedString>, action: impl Action + Clone) -> Option<Item> {
@@ -194,7 +197,7 @@ impl ContextMenu {
             let label = if short.len() < t.len() { tr!("Look Up “{text}”", text = format!("{short}…")) } else { tr!("Look Up “{text}”", text = t) };
             items.extend([None, plain(label, Some(Command::LookUp(t, at)))]);
         }
-        ContextMenu { at, heading: None, items, up: false }
+        ContextMenu { at, heading: None, items, up: false, under: None }
     }
 
     pub fn add_comment_items(&mut self, under: Option<doc_model::CommentId>, can_add: bool) {
@@ -281,7 +284,7 @@ impl ContextMenu {
                 badge: None,
             }),
         ]);
-        ContextMenu { at, heading: None, items, up: false }
+        ContextMenu { at, heading: None, items, up: false, under: None }
     }
 
     /// `version`: a version without the words, which has no spot to forget.
@@ -301,7 +304,7 @@ impl ContextMenu {
             items.push(op(tr!("Forget This Spot").into(), None, TraceOp::Forget));
         }
         items.push(op(tr!("Delete for Good").into(), None, TraceOp::Delete));
-        ContextMenu { at: pos, heading: None, items, up: false }
+        ContextMenu { at: pos, heading: None, items, up: false, under: None }
     }
 
     pub fn cut(at: crate::cuts_panel::CutRef, traced: bool, pos: Point<Pixels>) -> Self {
@@ -319,7 +322,7 @@ impl ContextMenu {
             None,
             plain(tr!("Delete for Good"), Some(Command::Cut(at, CutOp::Delete))),
         ]);
-        ContextMenu { at: pos, heading: None, items, up: false }
+        ContextMenu { at: pos, heading: None, items, up: false, under: None }
     }
 
     /// `row` adds the project row's actions (Rename, Move to Trash).
@@ -337,7 +340,7 @@ impl ContextMenu {
             items.extend([None, plain(crate::os_text::show_in_file_manager(), Some(Command::ShowInFinder(p)))]);
         }
         items.extend([None, item(tr!("Settings…"), ShowPreferences), item(tr!("Keyboard Shortcuts"), ShowShortcuts)]);
-        ContextMenu { at, heading: Some(heading), items, up: false }
+        ContextMenu { at, heading: Some(heading), items, up: false, under: None }
     }
 
     /// A panel tab's label: the way to move it without dragging (VoiceOver's too).
@@ -347,7 +350,7 @@ impl ContextMenu {
             crate::panels::Side::Right => tr!("Move to Right Panel"),
         };
         let items = vec![plain(label, Some(Command::MoveTab(tab, to))), None, item(tr!("Reset Panel Layout"), ResetPanelLayout)];
-        ContextMenu { at, heading: None, items, up: false }
+        ContextMenu { at, heading: None, items, up: false, under: None }
     }
 
     pub fn open_menu(at: Point<Pixels>, recent: Vec<(std::path::PathBuf, String, &'static str)>, enclosing: bool) -> Self {
@@ -362,7 +365,7 @@ impl ContextMenu {
         if enclosing {
             items.push(item(tr!("Open Enclosing Folder"), OpenEnclosingFolder));
         }
-        ContextMenu { at, heading: None, items, up: true }
+        ContextMenu { at, heading: None, items, up: true, under: None }
     }
 
     /// Context menu for a recent item in the file panel or open menu.
@@ -393,7 +396,28 @@ impl ContextMenu {
                 badge: None,
             }),
         ];
-        ContextMenu { at, heading: Some((name.into(), false)), items, up: false }
+        ContextMenu { at, heading: Some((name.into(), false)), items, up: false, under: None }
+    }
+
+    /// Drops a recent item's row, and the separator before the recent rows once none is left.
+    fn without_recent(mut self, path: &std::path::Path) -> Self {
+        self.items.retain(|it| !matches!(it, Some(Item { command: Some(Command::OpenRecent(p)), .. }) if p == path));
+        let recent = |it: &Option<Item>| matches!(it, Some(Item { command: Some(Command::OpenRecent(_)), .. }));
+        if !self.items.iter().any(recent) {
+            // Two separators in a row, or one at the end: keep the first only.
+            let mut out: Vec<Option<Item>> = Vec::with_capacity(self.items.len());
+            for it in self.items {
+                if it.is_none() && out.last().is_some_and(Option::is_none) {
+                    continue;
+                }
+                out.push(it);
+            }
+            while out.last().is_some_and(Option::is_none) {
+                out.pop();
+            }
+            self.items = out;
+        }
+        self
     }
 
     /// `active`: the row is the version showing, which ⌘⌫ in the empty field removes.
@@ -405,7 +429,7 @@ impl ContextMenu {
             Some(Item { label: tr!("Remove").into(), shortcut: None, keys: active.then_some("⌘⌫"), command: Some(Command::RemoveVariant(id, index)), badge: None }),
         ];
         if cut {
-            return ContextMenu { at, heading: None, items, up: false };
+            return ContextMenu { at, heading: None, items, up: false, under: None };
         }
         if index > 0 {
             items.insert(0, Some(Item { label: tr!("Make original").into(), shortcut: None, keys: None, command: Some(Command::MakeOriginal(id, index)), badge: None }));
@@ -415,7 +439,7 @@ impl ContextMenu {
             items.push(None);
             items.push(Some(Item { label: tr!("Add a version without it").into(), shortcut: None, keys: None, command: Some(Command::AddCutVersion(id)), badge: None }));
         }
-        ContextMenu { at, heading: None, items, up: false }
+        ContextMenu { at, heading: None, items, up: false, under: None }
     }
 }
 
@@ -614,53 +638,8 @@ impl Workspace {
 
     pub fn render_context_menu(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.context_menu.as_ref()?;
-        let at = menu.at;
-        let corner = if menu.up { Anchor::BottomLeft } else { Anchor::TopLeft };
-        let heading = menu.heading.clone();
-        let rows: Vec<AnyElement> = menu
-            .items
-            .iter()
-            .enumerate()
-            .map(|(i, it)| match it {
-                None => div().h(px(1.)).my(px(5.)).mx(px(6.)).bg(c(theme::menu_sep())).into_any_element(),
-                Some(it) => {
-                    let enabled = it.command.is_some();
-                    let keys = it.shortcut.as_ref().and_then(|a| shortcut_label(a.as_ref(), cx)).or(it.keys.map(crate::os_text::key));
-                    let mut item_div = div()
-                        .id(("menu", i))
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(30.))
-                        .px(px(11.))
-                        .py(px(7.))
-                        .line_height(px(17.))
-                        .rounded(px(5.))
-                        .text_color(if enabled { c(theme::menu_text()) } else { c(theme::menu_disabled()) })
-                        .when(enabled, |d| d.cursor_pointer().hover(|d| d.bg(c(theme::menu_hover()))))
-                        .on_click(cx.listener(move |this, _, window, cx| this.run_menu_item(i, window, cx)))
-                        .child(
-                            div()
-                                .flex()
-                                .gap_2()
-                                .child(it.label.clone())
-                                .children(it.badge.map(|b| {
-                                    div().px(px(4.)).rounded(px(3.)).border_1().border_color(c(theme::menu_badge_line())).text_color(c(theme::menu_badge_text())).text_size(px(9.)).child(b)
-                                })),
-                        )
-                        .children(keys.map(|k| div().text_color(c(theme::menu_key())).child(k)));
-                    if let Some(Command::OpenRecent(path)) = &it.command {
-                        let path = path.clone();
-                        item_div = item_div.on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            this.context_menu = Some(ContextMenu::recent_item(path.clone(), e.position));
-                            cx.notify();
-                        }));
-                    }
-                    item_div.test_support().into_any_element()
-                }
-            })
-            .collect();
+        let under = menu.under.as_deref().map(|m| Self::menu_box(m, false, cx));
+        let top = Self::menu_box(menu, true, cx);
         Some(
             div()
                 .id("context-menu-backdrop")
@@ -676,44 +655,124 @@ impl Workspace {
                     this.context_menu = None;
                     cx.notify();
                 }))
-                .child(
-                    deferred(
-                        anchored().anchor(corner).position(at).snap_to_window().child(
-                            div()
-                                .id("context-menu")
-                                .occlude()
-                                .min_w(px(320.))
-                                .p(px(5.))
-                                .rounded(px(8.))
-                                .bg(c(theme::bg_raised()))
-                                .border_1()
-                                .border_color(c(theme::menu_border()))
-                                .shadow(vec![BoxShadow {
-                                    color: ca(theme::shadow(), theme::palette().shadow_alpha),
-                                    offset: point(px(0.), px(18.)),
-                                    blur_radius: px(50.),
-                                    spread_radius: px(0.),
-                                    inset: false,
-                                }])
-                                .text_size(px(12.5))
-                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                .children(heading.map(|(text, warn)| {
-                                    div()
-                                        .id("menu-heading")
-                                        .px(px(11.))
-                                        .pt(px(5.))
-                                        .pb(px(6.))
-                                        .text_size(px(11.))
-                                        .text_color(if warn { c(theme::origin_hover_text()) } else { c(theme::menu_disabled()) })
-                                        .child(text)
-                                        .test_support()
-                                }))
-                                .children(rows),
-                        ),
-                    ),
-                )
+                .children(under)
+                .child(top)
                 .into_any_element(),
         )
+    }
+
+    /// One menu's box. `top` is the menu taking clicks; the one it was opened from is drawn under
+    /// it, and a press there closes the top one (on a recent row, a right press opens that row's).
+    fn menu_box(menu: &ContextMenu, top: bool, cx: &mut Context<Self>) -> AnyElement {
+        let at = menu.at;
+        let corner = if menu.up { Anchor::BottomLeft } else { Anchor::TopLeft };
+        let heading = menu.heading.clone();
+        let rows: Vec<AnyElement> = menu
+            .items
+            .iter()
+            .enumerate()
+            .map(|(i, it)| match it {
+                None => div().h(px(1.)).my(px(5.)).mx(px(6.)).bg(c(theme::menu_sep())).into_any_element(),
+                Some(it) => {
+                    let enabled = it.command.is_some();
+                    let keys = it.shortcut.as_ref().and_then(|a| shortcut_label(a.as_ref(), cx)).or(it.keys.map(crate::os_text::key));
+                    let mut item_div = div()
+                        .id((if top { "menu" } else { "menu-under" }, i))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(30.))
+                        .px(px(11.))
+                        .py(px(7.))
+                        .line_height(px(17.))
+                        .rounded(px(5.))
+                        .text_color(if enabled { c(theme::menu_text()) } else { c(theme::menu_disabled()) })
+                        .when(enabled && top, |d| d.cursor_pointer().hover(|d| d.bg(c(theme::menu_hover()))))
+                        .when(top, |d| d.on_click(cx.listener(move |this, _, window, cx| this.run_menu_item(i, window, cx))))
+                        .child(
+                            div()
+                                .flex()
+                                .gap_2()
+                                .child(it.label.clone())
+                                .children(it.badge.map(|b| {
+                                    div().px(px(4.)).rounded(px(3.)).border_1().border_color(c(theme::menu_badge_line())).text_color(c(theme::menu_badge_text())).text_size(px(9.)).child(b)
+                                })),
+                        )
+                        .children(keys.map(|k| div().text_color(c(theme::menu_key())).child(k)));
+                    if let Some(Command::OpenRecent(path)) = &it.command {
+                        let path = path.clone();
+                        item_div = item_div.on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.open_recent_item_menu(path.clone(), e.position, cx);
+                        }));
+                    }
+                    item_div.test_support().into_any_element()
+                }
+            })
+            .collect();
+        fn close_top(this: &mut Workspace, _: &gpui::MouseDownEvent, _: &mut Window, cx: &mut Context<Workspace>) {
+            cx.stop_propagation();
+            this.close_top_menu(cx);
+        }
+        let panel = div()
+            .id(if top { "context-menu" } else { "context-menu-under" })
+            .occlude()
+            .min_w(px(320.))
+            .p(px(5.))
+            .rounded(px(8.))
+            .bg(c(theme::bg_raised()))
+            .border_1()
+            .border_color(c(theme::menu_border()))
+            .shadow(vec![BoxShadow {
+                color: ca(theme::shadow(), theme::palette().shadow_alpha),
+                offset: point(px(0.), px(18.)),
+                blur_radius: px(50.),
+                spread_radius: px(0.),
+                inset: false,
+            }])
+            .text_size(px(12.5))
+            .map(|d| {
+                if top {
+                    d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                } else {
+                    d.on_mouse_down(MouseButton::Left, cx.listener(close_top)).on_mouse_down(MouseButton::Right, cx.listener(close_top))
+                }
+            })
+            .children(heading.map(|(text, warn)| {
+                div()
+                    .id(if top { "menu-heading" } else { "menu-under-heading" })
+                    .px(px(11.))
+                    .pt(px(5.))
+                    .pb(px(6.))
+                    .text_size(px(11.))
+                    .text_color(if warn { c(theme::origin_hover_text()) } else { c(theme::menu_disabled()) })
+                    .child(text)
+                    .test_support()
+            }))
+            .children(rows)
+            .test_support();
+        deferred(anchored().anchor(corner).position(at).snap_to_window().child(panel)).into_any_element()
+    }
+
+    /// A recent item's menu, over the Open menu it was right-clicked in, which stays open.
+    pub(crate) fn open_recent_item_menu(&mut self, path: std::path::PathBuf, at: Point<Pixels>, cx: &mut Context<Self>) {
+        // Right-clicked in the Open menu under another item's menu: still over the Open menu.
+        let from = self.context_menu.take().map(|mut m| match m.under.take() {
+            Some(open) => *open,
+            None => m,
+        });
+        let mut menu = ContextMenu::recent_item(path, at);
+        menu.under = from.map(Box::new);
+        self.context_menu = Some(menu);
+        cx.notify();
+    }
+
+    /// Closes the menu on top; the one it was opened from is back. False with no menu open.
+    pub(crate) fn close_top_menu(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(menu) = self.context_menu.take() else { return false };
+        self.context_menu = menu.under.map(|m| *m);
+        cx.notify();
+        true
     }
 
     #[cfg(test)]
@@ -729,6 +788,7 @@ impl Workspace {
 
     fn run_menu_item(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(menu) = self.context_menu.take() else { return };
+        let under = menu.under;
         let Some(Some(item)) = menu.items.into_iter().nth(i) else { return };
         cx.notify();
         match item.command {
@@ -776,7 +836,11 @@ impl Workspace {
             Some(Command::AddToList(path)) => self.add_to_list(&path, window, cx),
             // Opening looks at every window, this one too, which is mid-update here: wait.
             Some(Command::OpenRecent(path)) => cx.defer(move |cx| crate::open_path(path, cx)),
-            Some(Command::RemoveRecent(path)) => cx.defer(move |cx| crate::panel_foot::forget_recent(&path, cx)),
+            Some(Command::RemoveRecent(path)) => {
+                // Back to the Open menu it came from, without the row.
+                self.context_menu = under.map(|m| m.without_recent(&path));
+                cx.defer(move |cx| crate::panel_foot::forget_recent(&path, cx));
+            }
             Some(Command::Cut(at, op)) => self.cut_op(at, op, window, cx),
             Some(Command::Trace(id, op)) => self.trace_op(id, op, window, cx),
             Some(Command::Comment(id, op)) => self.comment_op(id, op, window, cx),

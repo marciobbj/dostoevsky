@@ -332,9 +332,7 @@ impl Workspace {
                 self.open_group(*id, window, cx);
             }
             ViewEvent::Cancel => {
-                if self.esc_puts_back(cx) {
-                } else if self.context_menu.take().is_some() {
-                    cx.notify();
+                if self.esc_puts_back(cx) || self.close_top_menu(cx) {
                 } else if self.count_open {
                     self.count_open = false;
                     cx.notify();
