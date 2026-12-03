@@ -10,6 +10,7 @@ pub mod oauth;
 pub mod secrets;
 pub mod segment;
 pub mod service;
+pub mod translate;
 pub mod trim;
 
 pub use client::{AiError, ChatRequest, Endpoint};

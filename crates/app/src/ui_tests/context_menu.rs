@@ -20,7 +20,7 @@ fn ctx_1_word_menu() {
         ui.menu_items(),
         [
             item("Alternatives for “friction”", Some("⇧⌘A")),
-            item("AI alternatives for selection", Some("⌥⌘A")),
+            item("AI", None),
             item("Add Comment", Some("⌥⌘M")),
             item("Cut", Some("⌘X")),
             item("Cut Without a Trace", Some("⇧⌘X")),
@@ -117,10 +117,11 @@ fn ctx_1_inside_a_paragraph_offers_both() {
     assert_eq!(ui.visible_group(g).scope, doc_model::Scope::Paragraph);
     ui.caret_at(0);
     ui.right_click_text("second");
-    assert_eq!(
-        ui.menu_labels()[..5],
-        ["Open alternatives for this paragraph", "Settle on this", "AI alternatives for this paragraph", "Alternatives for “second”", "AI alternatives for selection"]
-    );
+    assert_eq!(ui.menu_labels()[..4], ["Open alternatives for this paragraph", "Settle on this", "Alternatives for “second”", "AI"]);
+    ui.menu("AI");
+    assert_eq!(ui.menu_labels()[..2], ["AI alternatives for this paragraph", "AI alternatives for selection"]);
+    ui.keys("escape");
+    assert_eq!(ui.menu_labels()[0], "Open alternatives for this paragraph", "esc goes back to the menu under it");
     ui.menu("Open alternatives for this paragraph");
     assert_eq!(ui.sidebar(), Some(g));
 }
@@ -164,6 +165,7 @@ fn alt_3_dots_open_the_sidebar() {
 fn ctx_1_ai_item_opens_the_group() {
     let mut ui = Ui::open_editing(DOC);
     ui.right_click_text("friction");
+    ui.menu("AI");
     ui.menu("AI alternatives for selection");
     assert_eq!(ui.groups().len(), 1);
     assert!(ui.sidebar_open());
@@ -181,7 +183,10 @@ fn ctx_1_ai_item_inside_a_group() {
     assert_eq!(ui.sidebar(), Some(other));
     ui.right_click_text("prose");
     let labels = ui.menu_labels();
-    assert_eq!(labels[..3], ["Open alternatives for “drag in prose”", "Settle on this", "AI alternatives for “drag in prose”"]);
+    assert_eq!(labels[..3], ["Open alternatives for “drag in prose”", "Settle on this", "AI"]);
+    ui.menu("AI");
+    let labels = ui.menu_labels();
+    assert_eq!(labels[0], "AI alternatives for “drag in prose”");
     assert!(!labels.iter().any(|l| l == "AI alternatives for selection"), "{labels:?}");
     ui.menu("AI alternatives for “drag in prose”");
     assert_eq!(ui.groups().len(), 2, "no nested group");

@@ -11,7 +11,7 @@ use gpui_kit::*;
 use l10n::{tr, trc, trn};
 
 use crate::actions::*;
-use crate::lab::{busy, AiState, Outcome, MENU_ROWS, TRIM_ROW};
+use crate::lab::{busy, AiState, Outcome, MENU_ROWS, TRANSLATE_ROW, TRIM_ROW};
 use crate::review_text::{self, Names, Part};
 use crate::sidebar::{keys_footer, FooterKey};
 use crate::theme::{self, c, ca};
@@ -178,6 +178,24 @@ fn fits(cx: &App, verb: &str, labels: &[&str]) -> bool {
     chars as f32 * 7.2 + labels.len() as f32 * 28. <= crate::panels::side_width(crate::panels::side_of(crate::panels::PanelTab::Review, cx), cx) - 42.
 }
 
+/// How many of Translate's chips fit beside ⋯ in the panel: one at least.
+fn chips_fit(cx: &App, names: &[&str]) -> usize {
+    // Plex Mono at 10.5 px is 6.3 px a character (wide scripts twice that); a chip adds 11. The
+    // row is the panel less 69, and ⋯ takes 17 of it.
+    let room = crate::panels::side_width(crate::panels::side_of(crate::panels::PanelTab::Review, cx), cx) - 69. - 17.;
+    let mut used = 0.;
+    let mut n = 0;
+    for name in names {
+        let w: f32 = name.chars().map(|ch| if (ch as u32) >= 0x1100 && !matches!(ch as u32, 0x1E00..=0x1EFF) { 12.6 } else { 6.3 }).sum::<f32>() + 11.;
+        if n > 0 && used + w > room {
+            break;
+        }
+        used += w;
+        n += 1;
+    }
+    n
+}
+
 fn in_quotes(t: &str) -> String {
     tr!("“{text}”", text = quoted(t))
 }
@@ -216,6 +234,9 @@ impl Workspace {
         if !self.lab.open || !self.model.read(cx).layer {
             return None;
         }
+        if self.lab.lang_search.as_ref().is_some_and(|s| !s.field.read(cx).focus.is_focused(window)) || self.lab.showing_results() {
+            self.lab.lang_search = None;
+        }
         let switch = self.tab_strip(side, cx);
         let (body, keys) = if self.lab.showing_results() { self.review_results(window, cx) } else { self.review_passes(cx) };
         let foot = self.foot_here(side, cx).then(|| self.render_panel_foot(cx));
@@ -227,7 +248,8 @@ impl Workspace {
             .pb(px(if foot.is_some() { crate::panel_foot::PANEL_PB } else { 20. }))
             .gap_3()
             .track_focus(&self.lab.focus)
-            .key_context("Review")
+            // ⋯'s field takes every key while it's open: K, C and the numbers are letters there.
+            .key_context(if self.lab.lang_search.is_some() { "ReviewList" } else { "Review" })
             .on_action(cx.listener(Self::review_up))
             .on_action(cx.listener(Self::review_down))
             .on_action(cx.listener(Self::review_left))
@@ -237,6 +259,7 @@ impl Workspace {
             .on_action(cx.listener(Self::review_2))
             .on_action(cx.listener(Self::review_3))
             .on_action(cx.listener(Self::review_4))
+            .on_action(cx.listener(Self::review_5))
             .on_action(cx.listener(Self::review_escape))
             .on_action(cx.listener(Self::review_secondary))
             .on_action(cx.listener(Self::review_keep))
@@ -313,7 +336,8 @@ impl Workspace {
             let on = row == lit && runs;
             let (name, desc): (&'static str, SharedString) = match Pass::ALL.get(row) {
                 Some(&p) => (p.menu_label(), hint(p)),
-                None => (tr!("Trim"), tr!("Hedges and filler first, then what repeats").into()),
+                None if row == TRIM_ROW => (tr!("Trim"), tr!("Hedges and filler first, then what repeats").into()),
+                None => (tr!("Translate"), tr!("Into another language, paragraph by paragraph").into()),
             };
             let open = self.lab.open_in(row);
             let key = div()
@@ -355,6 +379,7 @@ impl Workspace {
                     })),
                 )
             });
+            let chips = chips.map(IntoElement::into_any_element).or_else(|| (row == TRANSLATE_ROW && runs).then(|| self.language_chips(cx)));
             let run = on.then(|| {
                 div().flex().mt(px(9.)).child(
                     button("lab-run", tr!("Run"), true)
@@ -365,7 +390,11 @@ impl Workspace {
                         .test_support(),
                 )
             });
-            let id: ElementId = if row == TRIM_ROW { "lab-trim-row".into() } else { ElementId::NamedInteger("lab-pass".into(), row as u64) };
+            let id: ElementId = match row {
+                TRIM_ROW => "lab-trim-row".into(),
+                TRANSLATE_ROW => "lab-translate-row".into(),
+                _ => ElementId::NamedInteger("lab-pass".into(), row as u64),
+            };
             list.push(
                 div()
                     .id(id)
@@ -451,8 +480,11 @@ impl Workspace {
             })
             .test_support()
             .into_any_element();
-        let numbers = if rows.len() == 2 { "1–2" } else { "1–4" };
-        let keys = vec![("↑↓", text_key(tr!("choose")), false), ("↩", text_key(tr!("run")), false), (numbers, text_key(tr!("run that one")), false)];
+        let numbers = if rows.len() == 2 { "1–2" } else { "1–5" };
+        let mut keys = vec![("↑↓", text_key(tr!("choose")), false), ("↩", text_key(tr!("run")), false), (numbers, text_key(tr!("run that one")), false)];
+        if lit == TRANSLATE_ROW && state.runs(TRANSLATE_ROW) {
+            keys.push(("⌥←→", text_key(tr!("language")), false));
+        }
         (body, keys)
     }
 
@@ -463,7 +495,12 @@ impl Workspace {
         self.lab.at = row;
         match Pass::ALL.get(row) {
             Some(&p) => self.run_pass(p, cx),
-            None => self.trim_to(self.lab.trim_pc, cx),
+            None if row == TRIM_ROW => self.trim_to(self.lab.trim_pc, cx),
+            None => {
+                if let Some(to) = self.translate_to(cx) {
+                    self.run_translate(to, cx);
+                }
+            }
         }
     }
 
@@ -487,7 +524,11 @@ impl Workspace {
     fn review_results(&mut self, window: &mut Window, cx: &mut Context<Self>) -> (AnyElement, Vec<FooterKey>) {
         let row = self.lab.active.unwrap_or(0);
         let pass = Pass::ALL.get(row).copied();
-        let title: &'static str = pass.map_or(tr!("Trim"), |p| p.menu_label());
+        let title: &'static str = match pass {
+            Some(p) => p.menu_label(),
+            None if row == TRANSLATE_ROW => tr!("Translate"),
+            None => tr!("Trim"),
+        };
         let back = div()
             .id("review-back")
             .flex()
@@ -507,13 +548,18 @@ impl Workspace {
 
         // What's in front, said once.
         let mut sum: Vec<String> = Vec::new();
-        if let Some(ty) = &self.lab.made {
+        if let Some(((to, same), n)) = self.lab.made.as_ref().and_then(|t| t.to.map(|to| (to, t.groups.len()))) {
+            sum.push(trn!("{n} translated", "{n} translated", n));
+            if same > 0 {
+                sum.push(trn!("{n} already in {language}", "{n} already in {language}", same, language = to.ui_name()));
+            }
+        } else if let Some(ty) = &self.lab.made {
             let (fixed, versions) = (ty.fixed, ty.groups.len() - ty.fixed);
             if fixed > 0 {
                 sum.push(trn!("{n} fixed", "{n} fixed", fixed));
             }
             if versions > 0 {
-                sum.push(if ty.pass.word_level() {
+                sum.push(if ty.pass.is_some_and(|p| p.word_level()) {
                     trn!("{n} word with alternatives", "{n} words with alternatives", versions)
                 } else {
                     trn!("{n} sentence with versions", "{n} sentences with versions", versions)
@@ -533,7 +579,16 @@ impl Workspace {
                 sum.push(trn!("{n} kept", "{n} kept", t.kept.len()));
             }
         }
-        let running = self.lab.running.as_ref().map(|r| (r.label.clone(), r.model.clone()));
+        let running = self.lab.running.as_ref().map(|r| {
+            let label = match &r.progress {
+                Some((done, total, to)) => {
+                    let got = done.load(std::sync::atomic::Ordering::Relaxed).min(*total);
+                    trn!("Translating into {language}… {got} of {n} paragraph", "Translating into {language}… {got} of {n} paragraphs", *total, language = to.ui_name(), got = got)
+                }
+                None => r.label.clone(),
+            };
+            (label, r.model.clone())
+        });
         let error = self.lab.error.clone();
         let summary = match (&running, &error) {
             (Some((label, model)), _) => div()
@@ -647,10 +702,17 @@ impl Workspace {
         }
         if let Some(made) = &self.lab.made {
             let n = made.groups.len() + changes_done;
-            out.push(section("review-changes", tr!("Changes"), n));
+            let translation = made.to.is_some();
+            out.push(section("review-changes", if translation { tr!("Translations") } else { tr!("Changes") }, n));
             if made.groups.len() > 1 {
                 let keep = self.lab_keepable_groups(cx).len();
-                let on = if made.fixed == made.groups.len() { tr!("fixes") } else { tr!("chosen") };
+                let on = if translation {
+                    tr!("translations")
+                } else if made.fixed == made.groups.len() {
+                    tr!("fixes")
+                } else {
+                    tr!("chosen")
+                };
                 out.push(
                     div()
                         .id("review-changes-all")
@@ -660,7 +722,7 @@ impl Workspace {
                         .gap(px(5.))
                         .pb(px(4.))
                         .child(lead(tr!("Settle all on"), 11.))
-                        .child(small_button("settle-all", on, false).on_click(cx.listener(|this, _, _, cx| this.settle_all(false, cx))).test_support())
+                        .child(small_button("settle-all", on, translation).on_click(cx.listener(|this, _, _, cx| this.settle_all(false, cx))).test_support())
                         .child(small_button("settle-all-mine", tr!("mine"), false).on_click(cx.listener(|this, _, _, cx| this.settle_all(true, cx))).test_support())
                         .when(keep > 1, |d| {
                             d.child(div().w(px(4.))).child(small_button("keep-all", trn!("Keep all {n}", "Keep all {n}", keep), false).on_click(cx.listener(|this, _, _, cx| {
@@ -675,6 +737,8 @@ impl Workspace {
             for (i, &g) in made.groups.iter().enumerate() {
                 let Some((info, range)) = doc.iter().find(|(info, _)| info.id == g).cloned() else { continue };
                 let fix = i < made.fixed;
+                // A translation is settled like a fix: you asked for it, and it shows.
+                let fixlike = fix || translation;
                 let current = !on_mark && made.current == i;
                 if current {
                     current_row = Some(out.len());
@@ -695,6 +759,8 @@ impl Workspace {
                 } else if word {
                     let (b, a) = review_text::around(&idx, range.clone(), review_text::BEFORE, review_text::AFTER);
                     Some(styled(vec![(b, Look::Context), (shown.clone(), Look::Version), (a, Look::Context)]))
+                } else if translation {
+                    Some(styled(vec![(shown.clone(), Look::Plain)]))
                 } else {
                     (!current).then(|| styled(vec![(shown.clone(), Look::Plain)]))
                 };
@@ -714,9 +780,13 @@ impl Workspace {
                     .when(!current, |d| d.hover(|d| d.bg(ca(theme::line(), 0.6))))
                     .on_click(cx.listener(move |this, _, _, cx| this.lab_go_to(i, cx)))
                     .children(text.map(|t| snippet_box(t, current)))
+                    // The original under its translation, faint.
+                    .when(translation && info.active != 0, |d| {
+                        d.child(div().id(("row-original", i)).mt(px(3.)).text_size(px(11.)).line_height(px(15.)).text_color(c(theme::faint())).line_clamp(2).text_ellipsis().child(orig.clone()).test_support())
+                    })
                     .children(note.map(|n| why(None, &n)));
                 if current {
-                    if !fix {
+                    if !fixlike {
                         row = row.child(div().flex().flex_col().gap(px(5.)).mt(px(7.)).children(info.variants.iter().enumerate().map(|(k, v)| {
                             let on = k == info.active;
                             let mut parts = vec![(v.text.clone(), Look::Inherit)];
@@ -746,7 +816,15 @@ impl Workspace {
                     }
                     // Settle on [the fix] [mine] · Keep both: the words when they fit.
                     let verb = tr!("Settle on");
-                    let generic = || if fix { (tr!("the fix").to_string(), tr!("mine").to_string()) } else { (tr!("this").to_string(), tr!("mine").to_string()) };
+                    let generic = || {
+                        if translation {
+                            (tr!("translation").to_string(), tr!("mine").to_string())
+                        } else if fix {
+                            (tr!("the fix").to_string(), tr!("mine").to_string())
+                        } else {
+                            (tr!("this").to_string(), tr!("mine").to_string())
+                        }
+                    };
                     let (this_one, mine) = match &diff {
                         Some(d) => match review_text::names(d) {
                             Names::Replace { gone, added } => (in_quotes(&added), in_quotes(&gone)),
@@ -754,14 +832,14 @@ impl Workspace {
                             Names::Add(added) => (in_quotes(&added), tr!("no “{text}”", text = quoted(&added))),
                             Names::Whole => generic(),
                         },
-                        None if word => (in_quotes(&shown), in_quotes(&orig)),
+                        None if word && !translation => (in_quotes(&shown), in_quotes(&orig)),
                         None => generic(),
                     };
                     let (this_one, mine) = if fits(cx, verb, &[&this_one, &mine]) { (this_one, mine) } else { generic() };
-                    let can_settle = fix || info.active != 0;
+                    let can_settle = fixlike || info.active != 0;
                     let keepable = self.lab_keepable(gid, cx);
                     let keep_label = if info.variants.len() == 2 { tr!("Keep both").to_string() } else { trn!("Keep all {n}", "Keep all {n}", info.variants.len()) };
-                    let use_at = fix.then_some(1);
+                    let use_at = fixlike.then_some(1);
                     row = row.child(
                         div()
                             .flex()
@@ -771,7 +849,7 @@ impl Workspace {
                             .mt(px(8.))
                             .child(lead(verb, 12.))
                             .when(can_settle, |d| {
-                                d.child(button("row-settle", this_one, fix || !keepable).on_click(cx.listener(move |this, _, _, cx| {
+                                d.child(button("row-settle", this_one, fixlike || !keepable).on_click(cx.listener(move |this, _, _, cx| {
                                     cx.stop_propagation();
                                     this.settle_lab_group(gid, use_at, cx);
                                 })).test_support())
@@ -781,13 +859,13 @@ impl Workspace {
                                 this.settle_lab_group(gid, Some(0), cx);
                             })).test_support())
                             .when(keepable, |d| {
-                                d.child(div().w(px(4.))).child(button("row-keep", keep_label, !fix).on_click(cx.listener(move |this, _, _, cx| {
+                                d.child(div().w(px(4.))).child(button("row-keep", keep_label, !fixlike).on_click(cx.listener(move |this, _, _, cx| {
                                     cx.stop_propagation();
                                     this.keep_lab_groups(&[gid], cx);
                                 })).test_support())
                             }),
                     );
-                    if fix {
+                    if fixlike {
                         keys.push(("↩", text_key(tr!("settle")), false));
                         keys.push(("⌫", text_key(tr!("mine")), false));
                         if keepable {
@@ -1027,6 +1105,16 @@ impl Workspace {
             }
             return;
         }
+        if self.lab.at == TRANSLATE_ROW && AiState::of(cx).runs(TRANSLATE_ROW) {
+            let chips = self.shown_chips(cx);
+            let Some(to) = self.translate_to(cx) else { return };
+            let at = chips.iter().position(|l| *l == to).unwrap_or(0) as isize;
+            if let Some(l) = chips.get((at + d).clamp(0, chips.len() as isize - 1) as usize) {
+                self.lab.translate_pick = Some(l);
+            }
+            cx.notify();
+            return;
+        }
         if self.lab.at != TRIM_ROW || !AiState::of(cx).runs(TRIM_ROW) {
             return;
         }
@@ -1059,7 +1147,7 @@ impl Workspace {
             }
             return;
         }
-        let Some((g, fix)) = self.lab.made.as_ref().and_then(|t| t.groups.get(t.current).map(|g| (*g, t.current < t.fixed))) else { return };
+        let Some((g, fix)) = self.lab.made.as_ref().and_then(|t| t.groups.get(t.current).map(|g| (*g, t.current < t.fixed || t.to.is_some()))) else { return };
         // A fix settles; versions stay with their alternatives (mockup review-settle).
         if fix {
             self.settle_lab_group(g, Some(1), cx);
@@ -1128,6 +1216,10 @@ impl Workspace {
         self.review_number(4, cx);
     }
 
+    fn review_5(&mut self, _: &LabMenu5, _: &mut Window, cx: &mut Context<Self>) {
+        self.review_number(5, cx);
+    }
+
     /// Stops a request, then goes back to the passes, then closes the tab.
     fn review_escape(&mut self, _: &LabEscape, window: &mut Window, cx: &mut Context<Self>) {
         if self.lab.running.is_some() {
@@ -1139,6 +1231,227 @@ impl Workspace {
             return;
         }
         self.close_review(window, cx);
+    }
+}
+
+impl Workspace {
+    /// The chips Translate's row shows: as many as fit the panel.
+    pub(crate) fn shown_chips(&self, cx: &App) -> Vec<&'static ai::translate::Language> {
+        let all = self.translate_chips(3, cx);
+        let names: Vec<&str> = all.iter().map(|l| l.own).collect();
+        let n = chips_fit(cx, &names);
+        all.into_iter().take(n).collect()
+    }
+
+    /// Translate's chips, like Trim's amounts, then ⋯ with every language.
+    fn language_chips(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let chips = self.shown_chips(cx);
+        let lit = self.translate_to(cx);
+        let open = self.lab.lang_search.is_some();
+        let n = chips.len();
+        let cell = |d: Stateful<Div>, i: usize, on: bool| {
+            d.px(px(5.))
+                .py(px(2.))
+                .text_size(px(10.5))
+                .cursor_pointer()
+                .when(i > 0, |d| d.border_l_1().border_color(c(theme::line())))
+                .when(on, |d| d.bg(ca(theme::accent(), 0.2)).text_color(c(theme::text())))
+                .when(!on, |d| d.text_color(c(theme::muted())).hover(|d| d.text_color(c(theme::text()))))
+        };
+        let mut row = div().flex().rounded(px(6.)).border_1().border_color(c(theme::line())).overflow_hidden().whitespace_nowrap();
+        for (i, &l) in chips.iter().enumerate() {
+            row = row.child(
+                cell(div().id(("lab-lang", i)), i, lit == Some(l))
+                    .role(Role::Button)
+                    .aria_label(l.own)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.lab.translate_pick = Some(l);
+                        this.lab.at = TRANSLATE_ROW;
+                        cx.notify();
+                    }))
+                    .child(l.own)
+                    .test_support(),
+            );
+        }
+        row = row.child(
+            cell(div().id("lab-lang-more"), n, open)
+                .role(Role::Button)
+                .aria_label(tr!("More languages"))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    cx.stop_propagation();
+                    // A click anywhere else takes the focus, and the list goes with it.
+                    this.lab.at = TRANSLATE_ROW;
+                    this.open_language_list(window, cx);
+                }))
+                .child("⋯")
+                .test_support(),
+        );
+        let list = open.then(|| div().child(self.language_list(cx)));
+        div().flex().flex_col().mt(px(7.)).child(div().flex().child(row)).children(list).into_any_element()
+    }
+
+    /// ⋯'s list, with the caret in its field.
+    pub(crate) fn open_language_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let model = self.model.clone();
+        let field = cx.new(|cx| {
+            let mut f = crate::view::TextView::new(crate::view::Mode::Field, model, cx);
+            f.placeholder = tr!("Language").into();
+            f
+        });
+        let sub = cx.subscribe_in(&field, window, Self::on_language_search);
+        let focus = field.read(cx).focus.clone();
+        self.lab.lang_search = Some(crate::lab::LangSearch { field, at: None, scroll: ScrollHandle::new(), _sub: sub });
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    fn close_language_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.lab.lang_search = None;
+        window.focus(&self.lab.focus, cx);
+        cx.notify();
+    }
+
+    /// The languages ⋯ lists for what's typed: the chips' ones first, then the app's, then the rest.
+    fn language_matches(&self, cx: &App) -> Vec<&'static ai::translate::Language> {
+        let query = self.lab.lang_search.as_ref().map(|s| s.field.read(cx).field_text().to_string()).unwrap_or_default();
+        let mut out: Vec<&'static ai::translate::Language> = Vec::new();
+        for l in self.translate_chips(ai::translate::REMEMBERED, cx).into_iter().chain(ai::translate::LANGUAGES.iter()) {
+            if l.matches(&query) && !out.contains(&l) {
+                out.push(l);
+            }
+        }
+        out
+    }
+
+    fn pick_language(&mut self, l: &'static ai::translate::Language, window: &mut Window, cx: &mut Context<Self>) {
+        self.lab.translate_pick = Some(l);
+        self.lab.at = TRANSLATE_ROW;
+        self.close_language_list(window, cx);
+    }
+
+    fn on_language_search(&mut self, _: &Entity<crate::view::TextView>, e: &crate::view::ViewEvent, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::view::ViewEvent;
+        let picks = self.language_matches(cx);
+        let Some(s) = self.lab.lang_search.as_mut() else { return };
+        let query = s.field.read(cx).field_text().trim().to_string();
+        match e {
+            ViewEvent::Edited => {
+                s.at = (!query.is_empty() && !picks.is_empty()).then_some(0);
+                s.scroll.scroll_to_item(0);
+                cx.notify();
+            }
+            ViewEvent::Arrow(d) if !picks.is_empty() => {
+                let last = picks.len() as isize - 1;
+                s.at = Some(match s.at {
+                    Some(i) => (i as isize + d).clamp(0, last),
+                    None if *d > 0 => 0,
+                    None => last,
+                } as usize);
+                cx.notify();
+            }
+            ViewEvent::Confirm => {
+                let at = s.at.or((!query.is_empty()).then_some(0));
+                if let Some(&l) = at.and_then(|i| picks.get(i)) {
+                    self.pick_language(l, window, cx);
+                }
+            }
+            ViewEvent::Cancel if !query.is_empty() => {
+                s.at = None;
+                s.field.update(cx, |f, cx| f.set_field_text("", cx));
+                cx.notify();
+            }
+            ViewEvent::Cancel => self.close_language_list(window, cx),
+            _ => {}
+        }
+    }
+
+    fn language_list(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let picks = self.language_matches(cx);
+        let Some(s) = &self.lab.lang_search else { return Empty.into_any_element() };
+        let (field, at, scroll) = (s.field.clone(), s.at, s.scroll.clone());
+        let ui_differs = |l: &ai::translate::Language| l.ui_name() != l.own;
+        let items: Vec<AnyElement> = picks
+            .iter()
+            .enumerate()
+            .map(|(i, &l)| {
+                div()
+                    .id(("lab-lang-pick", i))
+                    .role(Role::Button)
+                    .aria_label(l.own)
+                    .flex()
+                    .items_baseline()
+                    .gap(px(6.))
+                    .px(px(8.))
+                    .py(px(3.))
+                    .rounded_md()
+                    .cursor_pointer()
+                    .text_size(px(12.))
+                    .text_color(c(theme::text()))
+                    .when(at == Some(i), |d| d.bg(ca(theme::accent(), 0.18)))
+                    .hover(|d| d.bg(ca(theme::accent(), 0.12)))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.pick_language(l, window, cx);
+                    }))
+                    .child(l.own)
+                    .when(ui_differs(l), |d| d.child(div().text_size(px(11.)).text_color(c(theme::faint())).child(l.ui_name())))
+                    .test_support()
+                    .into_any_element()
+            })
+            .collect();
+        let empty = items.is_empty();
+        if let Some(i) = at {
+            scroll.scroll_to_item(i);
+        }
+        let search = div()
+            .id("lab-lang-search")
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .mb(px(3.))
+            .px(px(6.))
+            .py(px(3.))
+            .rounded_md()
+            .bg(c(theme::bg()))
+            .border_1()
+            .border_color(c(theme::accent()))
+            .text_size(px(12.))
+            .child(svg().path("chrome/find.svg").size(px(11.)).flex_none().text_color(c(theme::muted())))
+            .child(div().flex_1().min_w_0().child(field))
+            .test_support();
+        let list = div()
+            .id("lab-lang-list")
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&scroll)
+            .children(items)
+            .when(empty, |d| d.child(div().px(px(8.)).py(px(4.)).text_size(px(12.)).text_color(c(theme::muted())).child(tr!("No such language"))));
+        deferred(
+            anchored().snap_to_window().child(
+                div()
+                    .id("lab-lang-menu")
+                    .occlude()
+                    .mt(px(4.))
+                    .w(px(220.))
+                    .max_h(px(300.))
+                    .flex()
+                    .flex_col()
+                    .p(px(4.))
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(c(theme::line()))
+                    .bg(c(theme::bg_raised()))
+                    .shadow_lg()
+                    .child(search)
+                    .child(list)
+                    .test_support(),
+            ),
+        )
+        .with_priority(2)
+        .into_any_element()
     }
 }
 

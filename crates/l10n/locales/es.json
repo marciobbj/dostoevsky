@@ -1315,5 +1315,68 @@
   "this project only": "solo este proyecto",
   "“{project}” has its own theme, {theme}.": "«{project}» tiene su propio tema: {theme}.",
   "What's new in {version}": "Novedades de la versión {version}",
-  "What's New in {version}": "Novedades de la versión {version}"
+  "What's New in {version}": "Novedades de la versión {version}",
+  "Arabic": "árabe",
+  "Bulgarian": "búlgaro",
+  "Catalan": "catalán",
+  "Czech": "checo",
+  "Danish": "danés",
+  "Dutch": "neerlandés",
+  "English": "inglés",
+  "Finnish": "finés",
+  "French": "francés",
+  "German": "alemán",
+  "Greek": "griego",
+  "Hebrew": "hebreo",
+  "Hindi": "hindi",
+  "Hungarian": "húngaro",
+  "Indonesian": "indonesio",
+  "Into another language, paragraph by paragraph": "A otro idioma, párrafo a párrafo",
+  "It's already in {language}": "El texto ya está en {language}",
+  "Italian": "italiano",
+  "Japanese": "japonés",
+  "Korean": "coreano",
+  "More languages": "Más idiomas",
+  "No such language": "Ningún idioma coincide",
+  "No translation came back": "No llegó ninguna traducción",
+  "Norwegian": "noruego",
+  "Other Language…": "Otro idioma…",
+  "Polish": "polaco",
+  "Portuguese": "portugués",
+  "Romanian": "rumano",
+  "Russian": "ruso",
+  "Simplified Chinese": "chino simplificado",
+  "Spanish": "español",
+  "Swedish": "sueco",
+  "Thai": "tailandés",
+  "Traditional Chinese": "chino tradicional",
+  "Translate": "Traducir",
+  "Translated {got} of {n} paragraph": [
+    "Traducido {got} de {n} párrafo",
+    "Traducidos {got} de {n} párrafos"
+  ],
+  "Translated {got} of {n} paragraph: {why}": [
+    "Traducido {got} de {n} párrafo: {why}",
+    "Traducidos {got} de {n} párrafos: {why}"
+  ],
+  "Translating into {language}…": "Traduciendo al {language}…",
+  "Translating into {language}… {got} of {n} paragraph": [
+    "Traduciendo al {language}… {got} de {n} párrafo",
+    "Traduciendo al {language}… {got} de {n} párrafos"
+  ],
+  "Translations": "Traducciones",
+  "Turkish": "turco",
+  "Ukrainian": "ucraniano",
+  "Vietnamese": "vietnamita",
+  "language": "idioma",
+  "translation": "la traducción",
+  "translations": "traducciones",
+  "{n} already in {language}": [
+    "{n} ya en {language}",
+    "{n} ya en {language}"
+  ],
+  "{n} translated": [
+    "{n} traducido",
+    "{n} traducidos"
+  ]
 }

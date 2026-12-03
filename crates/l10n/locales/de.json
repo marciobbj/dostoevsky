@@ -1315,5 +1315,68 @@
   "this project only": "nur für dieses Projekt",
   "“{project}” has its own theme, {theme}.": "„{project}“ hat ein eigenes Theme: {theme}.",
   "What's new in {version}": "Neu in {version}",
-  "What's New in {version}": "Neu in {version}"
+  "What's New in {version}": "Neu in {version}",
+  "Arabic": "Arabisch",
+  "Bulgarian": "Bulgarisch",
+  "Catalan": "Katalanisch",
+  "Czech": "Tschechisch",
+  "Danish": "Dänisch",
+  "Dutch": "Niederländisch",
+  "English": "Englisch",
+  "Finnish": "Finnisch",
+  "French": "Französisch",
+  "German": "Deutsch",
+  "Greek": "Griechisch",
+  "Hebrew": "Hebräisch",
+  "Hindi": "Hindi",
+  "Hungarian": "Ungarisch",
+  "Indonesian": "Indonesisch",
+  "Into another language, paragraph by paragraph": "In eine andere Sprache, Absatz für Absatz",
+  "It's already in {language}": "Der Text ist schon auf {language}",
+  "Italian": "Italienisch",
+  "Japanese": "Japanisch",
+  "Korean": "Koreanisch",
+  "More languages": "Weitere Sprachen",
+  "No such language": "Sprache nicht gefunden",
+  "No translation came back": "Keine Übersetzung erhalten",
+  "Norwegian": "Norwegisch",
+  "Other Language…": "Andere Sprache…",
+  "Polish": "Polnisch",
+  "Portuguese": "Portugiesisch",
+  "Romanian": "Rumänisch",
+  "Russian": "Russisch",
+  "Simplified Chinese": "Chinesisch (vereinfacht)",
+  "Spanish": "Spanisch",
+  "Swedish": "Schwedisch",
+  "Thai": "Thai",
+  "Traditional Chinese": "Chinesisch (traditionell)",
+  "Translate": "Übersetzen",
+  "Translated {got} of {n} paragraph": [
+    "{got} von {n} Absatz übersetzt",
+    "{got} von {n} Absätzen übersetzt"
+  ],
+  "Translated {got} of {n} paragraph: {why}": [
+    "{got} von {n} Absatz übersetzt: {why}",
+    "{got} von {n} Absätzen übersetzt: {why}"
+  ],
+  "Translating into {language}…": "Übersetzung auf {language}…",
+  "Translating into {language}… {got} of {n} paragraph": [
+    "Übersetzung auf {language}… {got} von {n} Absatz",
+    "Übersetzung auf {language}… {got} von {n} Absätzen"
+  ],
+  "Translations": "Übersetzungen",
+  "Turkish": "Türkisch",
+  "Ukrainian": "Ukrainisch",
+  "Vietnamese": "Vietnamesisch",
+  "language": "Sprache",
+  "translation": "Übersetzung",
+  "translations": "Übersetzungen",
+  "{n} already in {language}": [
+    "{n} schon auf {language}",
+    "{n} schon auf {language}"
+  ],
+  "{n} translated": [
+    "{n} übersetzt",
+    "{n} übersetzt"
+  ]
 }

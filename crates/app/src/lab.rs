@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use ai::cost::Slot;
 use ai::lab::Pass;
+use ai::translate::Language;
 use ai::trim::LEVELS;
 use ai::{AiError, ServiceKind};
 use doc_model::GroupId;
@@ -162,12 +163,15 @@ pub struct Marks {
 }
 
 pub struct Made {
-    pub pass: Pass,
+    /// `None`: a translation (`to`).
+    pub pass: Option<Pass>,
     pub groups: Vec<GroupId>,
     /// The first `fixed` of `groups` are fixes; the rest are versions.
     pub fixed: usize,
     pub notes: Vec<(GroupId, String)>,
     pub current: usize,
+    /// A translation's language, and how many paragraphs were in it already.
+    pub to: Option<(&'static Language, usize)>,
 }
 
 impl Made {
@@ -280,6 +284,8 @@ fn open_count(marks: Option<&Marks>, made: Option<&Made>, trim: Option<&Trim>) -
 
 pub struct Running {
     pub label: String,
+    /// A translation's paragraphs back so far, of how many, into which language.
+    pub progress: Option<(Arc<std::sync::atomic::AtomicUsize>, usize, &'static Language)>,
     pub model: String,
     /// Hard to read: the long sentences already show; the model's join them.
     pub beside: bool,
@@ -300,6 +306,10 @@ pub struct Lab {
     pub parked: Vec<(usize, Parked)>,
     pub decided: Vec<Decided>,
     pub trim_pc: usize,
+    /// Translate's language when it isn't the first chip: a chip clicked, or one picked from ⋯.
+    pub translate_pick: Option<&'static Language>,
+    /// ⋯'s list of languages, with its field.
+    pub lang_search: Option<LangSearch>,
     pub on_marks: bool,
     pub running: Option<Running>,
     pub marks: Option<Marks>,
@@ -322,6 +332,8 @@ impl Lab {
             parked: Vec::new(),
             decided: Vec::new(),
             trim_pc: LEVELS[1],
+            translate_pick: None,
+            lang_search: None,
             on_marks: false,
             running: None,
             marks: None,
@@ -427,8 +439,17 @@ impl Lab {
     }
 }
 
-pub const MENU_ROWS: usize = Pass::ALL.len() + 1;
+pub const MENU_ROWS: usize = Pass::ALL.len() + 2;
 pub const TRIM_ROW: usize = Pass::ALL.len();
+pub const TRANSLATE_ROW: usize = Pass::ALL.len() + 1;
+
+/// ⋯'s list of languages: its field, and the row ↑↓ moved to.
+pub struct LangSearch {
+    pub field: Entity<crate::view::TextView>,
+    pub at: Option<usize>,
+    pub scroll: ScrollHandle,
+    pub _sub: Subscription,
+}
 
 pub fn pass_row(p: Pass) -> usize {
     Pass::ALL.iter().position(|&q| q == p).unwrap_or(0)
@@ -533,11 +554,14 @@ fn follow(marks: &mut Option<Marks>, made: &mut Option<Made>, trim: &mut Option<
 
 enum Reply {
     Pass(Pass, Result<String, AiError>),
+    Translate(Vec<Result<String, AiError>>),
     Trim(Result<String, AiError>),
     Alts(Vec<Result<String, AiError>>),
 }
 
 pub const SUGGESTIONS: usize = 3;
+/// Translate's parts asked at once.
+const TRANSLATE_AT_ONCE: usize = 3;
 const AT_ONCE: usize = 6;
 
 impl Workspace {
@@ -545,12 +569,20 @@ impl Workspace {
         self.model.read(cx).reading(Some(self.lab_range(cx))).and_then(|(lang, s)| prose::ease(s, lang))
     }
 
+    /// The selection out to the sentences it touches, else the whole document.
     pub(crate) fn lab_range(&self, cx: &App) -> Range<usize> {
-        let sel = self.page.read(cx).selection();
+        let page = self.page.read(cx);
+        let sel = page.selection();
         if sel.is_empty() {
-            0..self.model.read(cx).doc.len()
-        } else {
-            sel
+            return 0..self.model.read(cx).doc.len();
+        }
+        let idx = page.index();
+        let block = idx.paragraph_at(sel.start).start..idx.paragraph_at(sel.end.saturating_sub(1).max(sel.start)).end;
+        let text = self.model.read(cx).doc.text();
+        let touched: Vec<ai::segment::Sentence> = ai::segment::sentences(&text, block).into_iter().filter(|s| s.range.start < sel.end && sel.start < s.range.end).collect();
+        match (touched.first(), touched.last()) {
+            (Some(a), Some(b)) => a.range.start.min(sel.start)..b.range.end.max(sel.end),
+            _ => sel,
         }
     }
 
@@ -750,6 +782,199 @@ impl Workspace {
         }
     }
 
+    /// Translate's chips: the languages used lately, then suggestions, never the text's own.
+    pub(crate) fn translate_chips(&self, n: usize, cx: &App) -> Vec<&'static Language> {
+        let prefs = crate::prefs::Prefs::get(cx);
+        // The language the menus are in.
+        let ui = l10n::current().code();
+        let range = self.lab_range(cx);
+        let text = self.model.read(cx).doc.text();
+        let body: String = text.chars().skip(range.start).take(range.len()).collect();
+        let lang = prose::detect(&body).or_else(|| prose::detect(&text)).map(|l| l.code());
+        let mut chips = ai::translate::chips(&prefs.ai.translate_recent, ui, lang, n);
+        // One picked from ⋯ goes first until it runs.
+        if let Some(p) = self.lab.translate_pick.filter(|p| !chips.contains(p)) {
+            chips.insert(0, p);
+            chips.truncate(n.max(1));
+        }
+        chips
+    }
+
+    /// What the AI menus offer: Translate's languages there are the chips', the lit one first.
+    pub(crate) fn ai_tasks(&self, cx: &App) -> crate::context_menu::AiTasks {
+        let mut langs = self.translate_chips(3, cx);
+        if let Some(i) = self.translate_to(cx).and_then(|t| langs.iter().position(|l| *l == t)) {
+            let l = langs.remove(i);
+            langs.insert(0, l);
+        }
+        crate::context_menu::AiTasks { state: AiState::of(cx), langs }
+    }
+
+    /// A pass or a language from the selection bar or the right-click menu: on the sentences
+    /// the selection touches, or the page, with the results in the Review tab.
+    pub(crate) fn ai_task(&mut self, row: usize, to: Option<&'static Language>, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_review(window, cx);
+        match to {
+            Some(l) if AiState::of(cx) == AiState::Ready => {
+                self.lab.at = TRANSLATE_ROW;
+                self.run_translate(l, cx);
+            }
+            Some(_) => {}
+            None => self.run_row(row, cx),
+        }
+    }
+
+    /// The chip that's lit.
+    pub(crate) fn translate_to(&self, cx: &App) -> Option<&'static Language> {
+        let chips = self.translate_chips(ai::translate::REMEMBERED, cx);
+        self.lab.translate_pick.filter(|p| chips.contains(p)).or(chips.first().copied())
+    }
+
+    /// Each paragraph in scope (the sentences of it a selection touches) into `to`, offered as
+    /// alternatives with the translation showing: one undo step when every part is back.
+    pub(crate) fn run_translate(&mut self, to: &'static Language, cx: &mut Context<Self>) {
+        self.lab.at = TRANSLATE_ROW;
+        self.lab.front(TRANSLATE_ROW, true);
+        self.lab.results = true;
+        self.sync_lab(cx);
+        let range = self.lab_range(cx);
+        let text = self.model.read(cx).doc.text();
+        let chars: Vec<char> = text.chars().collect();
+        let units = ai::translate::units(&chars, &ai::segment::sentences(&text, range.clone()));
+        if units.is_empty() {
+            self.flash_status(tr!("Nothing to read here"), cx);
+            return;
+        }
+        let (ep, m) = match crate::assist::for_slot(Slot::Deep, cx) {
+            Ok(x) => x,
+            Err(e) => return self.lab_failed(e, ServiceKind::OpenRouter, cx),
+        };
+        if !self.ai_allowed(ep.kind, cx, move |this, cx| this.run_translate(to, cx)) {
+            return;
+        }
+        crate::sheets::set_prefs(cx, |p| ai::translate::remember(&mut p.ai.translate_recent, to.code));
+        self.lab.translate_pick = None;
+        let title = crate::ideas::doc_title(self.page.read(cx).index());
+        // Each part gets the paragraph ahead of it, so names and tone carry over.
+        let idx = self.page.read(cx).index().clone();
+        let ahead = |start: usize| -> Option<String> {
+            let p = idx.paragraph_at(start);
+            let prev = p.start.checked_sub(1).map(|c| idx.paragraph_at(c.saturating_sub(1)))?;
+            let s = idx.slice(prev).trim().to_string();
+            (!s.is_empty()).then_some(s)
+        };
+        let parts = ai::translate::parts(&units, ai::translate::PART_WORDS);
+        let reqs: Vec<ai::ChatRequest> = parts
+            .iter()
+            .map(|p| {
+                let before = if p.start > 0 { Some(units[p.start - 1].text.clone()) } else { ahead(units[0].range.start) };
+                ai::translate::request(&m.model, to, title.as_deref(), before.as_deref(), &units[p.clone()])
+            })
+            .collect();
+        let sizes: Vec<usize> = parts.iter().map(|p| p.len()).collect();
+        let done = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = done.clone();
+        let total = units.len();
+        self.start_lab_request(
+            tr!("Translating into {language}…", language = to.ui_name()),
+            crate::assist::model_label(&m, cx),
+            cx,
+            move |cancel| {
+                let mut out: Vec<Result<String, AiError>> = Vec::new();
+                for batch in reqs.iter().zip(&sizes).collect::<Vec<_>>().chunks(TRANSLATE_AT_ONCE) {
+                    let replies: Vec<Result<String, AiError>> = std::thread::scope(|s| {
+                        let hs: Vec<_> = batch
+                            .iter()
+                            .map(|(r, n)| {
+                                let (counter, ep) = (&counter, &ep);
+                                s.spawn(move || {
+                                    let reply = ai::client::chat(ep, r, cancel);
+                                    counter.fetch_add(**n, Ordering::Relaxed);
+                                    reply
+                                })
+                            })
+                            .collect();
+                        hs.into_iter().map(|h| h.join().unwrap_or(Err(AiError::Cancelled))).collect()
+                    });
+                    out.extend(replies);
+                    if cancel.load(Ordering::Relaxed) {
+                        break;
+                    }
+                }
+                Reply::Translate(out)
+            },
+            move |this, reply, cx| {
+                let Reply::Translate(replies) = reply else { return };
+                this.apply_translations(to, &chars, units, parts, replies, cx);
+            },
+        );
+        if let Some(r) = self.lab.running.as_mut() {
+            r.progress = Some((done, total, to));
+        }
+    }
+
+    fn apply_translations(&mut self, to: &'static Language, then: &[char], units: Vec<ai::translate::Unit>, parts: Vec<Range<usize>>, replies: Vec<Result<String, AiError>>, cx: &mut Context<Self>) {
+        let kind = self.lab_kind(cx);
+        let now = self.lab_text_now(cx);
+        let mut failed: Option<AiError> = None;
+        let mut same = 0;
+        let mut found: Vec<(usize, String)> = Vec::new();
+        for (part, reply) in parts.iter().zip(replies) {
+            match reply.and_then(|r| ai::translate::parse(&r, &units[part.clone()])) {
+                Ok(t) => {
+                    same += t.same;
+                    found.extend(t.done.into_iter().map(|(i, text)| (part.start + i, text)));
+                }
+                Err(e) => {
+                    failed.get_or_insert(e);
+                }
+            }
+        }
+        // A paragraph edited while the pass ran is left alone.
+        let idx = self.page.read(cx).index().clone();
+        let offers: Vec<(Range<usize>, doc_model::Scope, String)> = found
+            .iter()
+            .filter_map(|(i, t)| {
+                let (range, _) = Self::reanchor(then, &now, &units[*i].range)?;
+                let scope = if idx.paragraph_at(range.start) == range { doc_model::Scope::Paragraph } else { doc_model::Scope::Sentence };
+                Some((range, scope, t.clone()))
+            })
+            .collect();
+        let ids = if offers.is_empty() { Vec::new() } else { self.model.update(cx, |m, cx| m.edit(cx, |d| d.offer_translations(&offers))).unwrap_or_default() };
+        if ids.is_empty() {
+            match failed {
+                Some(e) => self.lab_failed(e, kind, cx),
+                None if same > 0 && found.is_empty() => {
+                    self.flash_status(tr!("It's already in {language}", language = to.ui_name()), cx);
+                    self.lab_tidy(cx);
+                }
+                None if !offers.is_empty() => {
+                    self.flash_status(tr!("They overlap other alternatives; nothing was changed"), cx);
+                    self.lab_tidy(cx);
+                }
+                None => {
+                    self.flash_status(tr!("No translation came back"), cx);
+                    self.lab_tidy(cx);
+                }
+            }
+            return;
+        }
+        self.enter_editing(cx);
+        let n = ids.len();
+        self.lab.made = Some(Made { pass: None, groups: ids, fixed: 0, notes: Vec::new(), current: 0, to: Some((to, same)) });
+        self.lab.on_marks = false;
+        if n + same < units.len() {
+            let total = units.len();
+            let msg = match failed.map(|e| e.message(kind)) {
+                Some(why) => trn!("Translated {got} of {n} paragraph: {why}", "Translated {got} of {n} paragraphs: {why}", total, got = n, why = why),
+                None => trn!("Translated {got} of {n} paragraph", "Translated {got} of {n} paragraphs", total, got = n),
+            };
+            self.flash_status(msg, cx);
+        }
+        self.centre_made(cx);
+        self.sync_lab(cx);
+    }
+
     fn found_on_mac(&self, pass: Pass, text: &str, sentences: &[ai::segment::Sentence], cx: &App) -> Vec<ai::lab::Mark> {
         match pass {
             Pass::HardToRead => {
@@ -812,7 +1037,7 @@ impl Workspace {
             });
         });
         self.lab.error = None;
-        self.lab.running = Some(Running { label, model, beside: false, cancel, _task: task });
+        self.lab.running = Some(Running { label, progress: None, model, beside: false, cancel, _task: task });
         cx.notify();
     }
 
@@ -915,7 +1140,7 @@ impl Workspace {
             .collect();
         let fixed = ids.len();
         if !ids.is_empty() {
-            self.lab.made = Some(Made { pass: Pass::Mistakes, groups: ids, fixed, notes, current: 0 });
+            self.lab.made = Some(Made { pass: Some(Pass::Mistakes), groups: ids, fixed, notes, current: 0, to: None });
         }
         if !rebuild.is_empty() {
             self.lab.marks = Some(Marks { pass: Pass::Mistakes, items: rebuild, current: 0 });
@@ -1331,12 +1556,12 @@ impl Workspace {
             .collect();
         let n = ids.len();
         match &mut self.lab.made {
-            Some(t) if t.pass == pass => {
+            Some(t) if t.pass == Some(pass) => {
                 t.current = t.groups.len();
                 t.groups.extend(ids);
                 t.notes.extend(notes);
             }
-            _ => self.lab.made = Some(Made { pass, groups: ids, fixed: 0, notes, current: 0 }),
+            _ => self.lab.made = Some(Made { pass: Some(pass), groups: ids, fixed: 0, notes, current: 0, to: None }),
         }
         if n < asked.len() {
             let total = asked.len();

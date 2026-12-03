@@ -976,6 +976,8 @@ fn review_keys() {
     assert_eq!(at(&ui), (3, 30), "Trim's amount");
     assert!(!lab_running(&ui), "choosing runs nothing");
     ui.keys("down");
+    assert_eq!(at(&ui), (4, 30), "Translate");
+    ui.keys("down");
     assert_eq!(at(&ui), (0, 30), "round to the top");
     ui.keys("escape");
     assert!(!ui.read(|ws, _| ws.lab.open), "esc closes the tab");
@@ -1505,4 +1507,149 @@ fn an_idea_can_be_no_word() {
     assert!(f.requests.lock().unwrap()[0].contains("may be just ∅"));
     ui.keys("cmd-z");
     assert_eq!(ui.variants(g), ["the"], "one ⌘Z removes the batch, the no-word one too");
+}
+
+fn chips(ui: &mut Ui) -> Vec<String> {
+    let mut out = Vec::new();
+    for i in 0..3usize {
+        if ui.has_element(("lab-lang", i)) {
+            out.push(ui.element(("lab-lang", i)).label().unwrap_or_default().to_string());
+        }
+    }
+    out
+}
+
+fn translate_to(ui: &Ui) -> Option<&'static str> {
+    ui.read(|ws, cx| ws.translate_to(cx).map(|l| l.code))
+}
+
+/// dsky-vvw.15: Translate's row, its chips, a run, and Settle all on the translations.
+#[test]
+fn translate_offers_each_paragraph_with_the_translation_showing() {
+    let reply = json_reply(serde_json::json!({"paragraphs": [
+        {"n": 1, "text": "Guardar las palabras"},
+        {"n": 2, "text": "Gran parte de la fricción al escribir viene de elegir demasiado pronto. Eliges la palabra y las demás candidatas desaparecen en silencio."},
+        {"n": 3, "text": "It is, in a way, basically a kind of a one-way street, really."}
+    ]}));
+    let f = fake(vec![reply]);
+    let mut ui = Ui::open(DOC);
+    use_fake(&mut ui, &f.base);
+    open_review(&mut ui);
+    ui.click_id("lab-translate-row");
+    assert_eq!(chips(&mut ui), ["Español", "Français", "Deutsch"], "an English text in the English UI: not English");
+    inside_panel(&mut ui, vec![("lab-lang", 2usize).into(), "lab-lang-more".into()], "the chips");
+    ui.click_id(("lab-lang", 1usize));
+    assert_eq!(translate_to(&ui), Some("fr"));
+    assert_eq!(chips(&mut ui), ["Español", "Français", "Deutsch"], "a click lights a chip without moving it");
+    ui.keys("left");
+    assert_eq!(translate_to(&ui), Some("es"), "← → move between the chips");
+    ui.keys("enter");
+    assert!(ui.wait_for(5., |ui| !lab_running(ui)));
+
+    let req = f.requests.lock().unwrap()[0].clone();
+    assert!(req.contains("into Spanish") && req.contains("[1] Keep the Words") && req.contains("[3] It is, in a way"), "{req}");
+    assert!(ui.text().starts_with("# Guardar las palabras\n\nGran parte de la fricción"), "the translations show: {}", ui.text());
+    assert_eq!(ui.groups().len(), 2, "the paragraph already in Spanish… here unchanged, gets none");
+    let scopes: Vec<doc_model::Scope> = ui.groups().iter().map(|g| g.scope).collect();
+    assert_eq!(scopes, [doc_model::Scope::Sentence, doc_model::Scope::Paragraph], "a heading's words without its marker; a whole paragraph");
+    assert_eq!(ui.read(|ws, _| ws.lab.made.as_ref().and_then(|m| m.to).map(|(l, same)| (l.code, same))), Some(("es", 1)));
+    assert_eq!(ui.read(|_, cx| crate::prefs::Prefs::get(cx).ai.translate_recent.clone()), ["es"]);
+    assert_eq!(ui.element("settle-all").label(), Some("translations"));
+    assert!(ui.has_element(("row-original", 0usize)), "the original, faint, under its translation");
+
+    ui.click_id("settle-all");
+    assert!(ui.groups().is_empty());
+    assert!(ui.text().starts_with("# Guardar las palabras\n\nGran parte"), "settled on the translations");
+    ui.undo();
+    assert_eq!(ui.groups().len(), 2, "one ⌘Z");
+}
+
+/// dsky-vvw.15: ⋯ lists every language; the one picked becomes the first chip, lit.
+#[test]
+fn translate_picks_any_language_from_the_list() {
+    let mut ui = Ui::open(DOC);
+    connect(&mut ui);
+    open_review(&mut ui);
+    ui.click_id("lab-translate-row");
+    ui.click_id("lab-lang-more");
+    assert!(ui.has_element("lab-lang-menu"));
+    assert!(ui.has_element(("lab-lang-pick", 30usize)), "every language");
+    ui.type_text("ukr");
+    assert!(ui.has_element(("lab-lang-pick", 0usize)) && !ui.has_element(("lab-lang-pick", 1usize)), "one match");
+    ui.keys("enter");
+    assert!(!ui.has_element("lab-lang-menu"), "a pick closes the list");
+    assert_eq!(translate_to(&ui), Some("uk"));
+    assert_eq!(chips(&mut ui)[0], "Українська", "first and lit");
+
+    ui.click_id("lab-lang-more");
+    ui.type_text("Иврит");
+    assert!(!ui.has_element(("lab-lang-pick", 0usize)), "no such language in English names or its own");
+    ui.keys("escape");
+    assert!(ui.has_element("lab-lang-menu"), "esc empties the field first");
+    ui.keys("escape");
+    assert!(!ui.has_element("lab-lang-menu"));
+    assert!(ui.read(|ws, _| ws.lab.open), "the tab stays");
+}
+
+/// dsky-vvw.16: the selection bar's AI button, with a model only, and its menu.
+#[test]
+fn the_selection_bar_has_ai_tasks() {
+    let mut ui = Ui::open_editing(DOC);
+    ui.mouse_select("choosing too early");
+    assert!(ui.has_element("sel-cut") && !ui.has_element("sel-ai"), "no model: no AI button");
+    connect(&mut ui);
+    ui.caret_at(0);
+    ui.mouse_select("choosing too early");
+    ui.click_id("sel-ai");
+    assert_eq!(ui.menu_labels(), ["AI alternatives for selection", "Fix mistakes", "Hard to read", "Word choice", "Translate"]);
+    ui.menu("Translate");
+    assert_eq!(ui.menu_labels(), ["Español", "Français", "Deutsch", "Other Language…"]);
+    assert!(ui.has_element("context-menu-under"), "the AI menu stays under it");
+    ui.menu("Other Language…");
+    assert!(!ui.menu_open());
+    assert!(ui.read(|ws, _| ws.lab.open && ws.lab.at == crate::lab::TRANSLATE_ROW));
+    assert!(ui.has_element("lab-lang-menu"), "the Review tab on Translate, ⋯'s list open");
+
+    ui.keys("escape");
+    ui.caret_at(0);
+    ui.mouse_select("pick teh word");
+    ui.keys("cmd-/");
+    ui.mouse_select("pick teh word");
+    assert!(ui.has_element("sel-put-back") && !ui.has_element("sel-ai"), "on cut words only Put Back");
+}
+
+/// dsky-vvw.16: right-click → AI → a pass runs on the sentences the selection touches.
+#[test]
+fn right_click_ai_runs_a_pass_on_the_selection() {
+    let reply = json_reply(serde_json::json!({"marks": [{"sentence": 1, "quote": "teh", "fix": "the", "note": "teh → the"}]}));
+    let f = fake(vec![reply]);
+    let mut ui = Ui::open_editing(DOC);
+    use_fake(&mut ui, &f.base);
+    ui.right_click_text("teh");
+    ui.menu("AI");
+    ui.menu("Fix mistakes");
+    assert!(ui.read(|ws, _| ws.lab.open), "the results land in the Review tab");
+    assert!(ui.wait_for(5., |ui| !lab_running(ui)));
+    let req = f.requests.lock().unwrap()[0].clone();
+    assert!(req.contains("You pick teh word") && !req.contains("friction"), "only the sentence it touches: {req}");
+    assert!(ui.text().contains("You pick the word"));
+}
+
+/// dsky-vvw.15/16: a selection inside a paragraph translates the sentences it touches, as one group.
+#[test]
+fn translate_from_the_menu_takes_the_sentences_selected() {
+    let reply = json_reply(serde_json::json!({"paragraphs": [{"n": 1, "text": "Eliges la palabra y las demás candidatas desaparecen en silencio."}]}));
+    let f = fake(vec![reply]);
+    let mut ui = Ui::open_editing(DOC);
+    use_fake(&mut ui, &f.base);
+    ui.mouse_select("pick teh word");
+    ui.click_id("sel-ai");
+    ui.menu("Translate");
+    ui.menu("Español");
+    assert!(ui.wait_for(5., |ui| !lab_running(ui)));
+    let req = f.requests.lock().unwrap()[0].clone();
+    assert!(req.contains("[1] You pick teh word") && !req.contains("[2]") && !req.contains("[1] Most"), "{req}");
+    assert!(ui.text().contains("choosing too early. Eliges la palabra"), "{}", ui.text());
+    assert_eq!(ui.groups().iter().map(|g| g.scope).collect::<Vec<_>>(), [doc_model::Scope::Sentence]);
+    assert_eq!(ui.read(|_, cx| crate::prefs::Prefs::get(cx).ai.translate_recent.clone()), ["es"]);
 }

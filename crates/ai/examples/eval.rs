@@ -151,6 +151,41 @@ fn main() {
         }
     }
 
+    // Translate: English paragraphs into Russian (one of them in Russian already, which should come
+    // back as it was), then Russian ones into English. Every number has to come back.
+    let cases = [
+        (
+            "ru",
+            "# Keep the Words\n\nMost of the friction in writing comes from choosing too early. You pick a word and the others quietly disappear.\n\n\
+             Editors have always known this. They write a suggestion in the margin and leave the choice to you.\n\n\
+             Он вышел на улицу и долго стоял у ворот.\n",
+            3,
+        ),
+        ("en", "Было жарко и пыльно. Всё вокруг казалось ему чужим, как будто он вернулся после долгой болезни.\n\n«Куда теперь?» — спросил он себя вслух.\n", 2),
+    ];
+    for (code, text, want) in cases {
+        let to = ai::translate::Language::by_code(code).expect("a known language");
+        let chars: Vec<char> = text.chars().collect();
+        let units = ai::translate::units(&chars, &segment::sentences(text, 0..chars.len()));
+        let t = Instant::now();
+        match chat(&ep, &ai::translate::request(&deep, to, Some("Keep the Words You Almost Used"), None, &units), &cancel).and_then(|r| ai::translate::parse(&r, &units)) {
+            Ok(got) => {
+                let back = got.done.len() + got.same;
+                println!("translate → {:<8} {:>5.1} s  {}/{} back, {} as they were (want {want} translated)", to.english, t.elapsed().as_secs_f32(), back, units.len(), got.same);
+                if back < units.len() || got.done.len() != want {
+                    ok = false;
+                }
+                for (i, tr) in got.done.iter().take(3) {
+                    println!("    [{}] {}", i + 1, tr.chars().take(100).collect::<String>());
+                }
+            }
+            Err(e) => {
+                ok = false;
+                println!("translate → {:<8} failed: {}", to.english, e.message(kind));
+            }
+        }
+    }
+
     if !ok && env("DOSTOEVSKY_EVAL_STRICT").is_some() {
         std::process::exit(1);
     }

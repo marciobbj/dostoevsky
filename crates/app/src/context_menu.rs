@@ -42,6 +42,61 @@ pub enum Command {
     Theme(String, crate::theme_ui::ThemeOp),
     /// A panel tab to the end of the other side's header.
     MoveTab(crate::panels::PanelTab, crate::panels::Side),
+    /// A menu beside this one, which stays drawn under it.
+    Submenu(Sub),
+    /// A Review pass on the selection's sentences, or the page.
+    RunPass(ai::lab::Pass),
+    Translate(&'static ai::translate::Language),
+    /// The Review tab on Translate with ⋯'s list open.
+    TranslateOther,
+}
+
+/// What the AI menus offer here: the passes need a model (Hard to read and Word choice run
+/// without one too), Translate does.
+#[derive(Clone)]
+pub struct AiTasks {
+    pub state: crate::lab::AiState,
+    /// Translate's languages, the lit chip first.
+    pub langs: Vec<&'static ai::translate::Language>,
+}
+
+#[derive(Clone)]
+pub enum Sub {
+    /// AI ›: alternatives for the group and the selection, then the passes and Translate ›.
+    Ai { group: Option<(GroupId, String)>, selection: bool, tasks: AiTasks },
+    Translate(Vec<&'static ai::translate::Language>),
+}
+
+impl Sub {
+    pub fn items(&self) -> Vec<Option<Item>> {
+        match self {
+            Sub::Ai { group, selection, tasks } => {
+                let mut items = Vec::new();
+                if let Some((id, label)) = group {
+                    items.push(plain(label.clone(), Some(Command::AiIdeas(*id))));
+                }
+                if *selection {
+                    items.push(item(tr!("AI alternatives for selection"), AiAlternatives));
+                }
+                let passes: Vec<Option<Item>> = ai::lab::Pass::ALL
+                    .iter()
+                    .filter(|&&p| tasks.state.runs(crate::lab::pass_row(p)))
+                    .map(|&p| plain(p.menu_label(), Some(Command::RunPass(p))))
+                    .chain((tasks.state == crate::lab::AiState::Ready).then(|| plain(tr!("Translate"), Some(Command::Submenu(Sub::Translate(tasks.langs.clone()))))))
+                    .collect();
+                if !items.is_empty() && !passes.is_empty() {
+                    items.push(None);
+                }
+                items.extend(passes);
+                items
+            }
+            Sub::Translate(langs) => {
+                let mut items: Vec<Option<Item>> = langs.iter().map(|&l| plain(l.own, Some(Command::Translate(l)))).collect();
+                items.extend([None, plain(tr!("Other Language…"), Some(Command::TranslateOther))]);
+                items
+            }
+        }
+    }
 }
 
 pub struct GroupTarget {
@@ -105,10 +160,10 @@ impl ContextMenu {
         has_selection: bool,
         spelling: Option<Misspelling>,
         look_up: Option<String>,
-        ai: bool,
+        ai: Option<AiTasks>,
         editing: bool,
     ) -> Self {
-        let ai = ai && editing;
+        let ai = ai.filter(|_| editing);
         let alt_label = match word {
             Some(w) => tr!("Alternatives for “{word}”", word = w),
             None => tr!("Alternatives for selection").into(),
@@ -155,9 +210,10 @@ impl ContextMenu {
                 None => (tr!("Open alternatives for this paragraph").to_string(), tr!("AI alternatives for this paragraph").to_string()),
                 Some(t) => (tr!("Open alternatives for “{text}”", text = t), tr!("AI alternatives for “{text}”", text = t)),
             };
-            let ai_group = plain(ai_label, Some(Command::AiIdeas(g.id)));
+            let ai_group = (g.id, ai_label);
             (plain(open_label, Some(Command::OpenGroup(g.id))), settle, ai_group, g.paragraph)
         });
+        let mut ai_group = None;
         // Inside a group its items come first and are for that group, whatever is selected.
         let for_selection = match open {
             Some((open, _, _, paragraph)) if !editing => {
@@ -166,20 +222,19 @@ impl ContextMenu {
                 }
                 paragraph && has_selection
             }
-            Some((open, settle, ai_group, paragraph)) => {
+            Some((open, settle, group, paragraph)) => {
                 items.extend([open, settle]);
-                if ai {
-                    items.push(ai_group);
-                }
+                ai_group = Some(group);
                 paragraph
             }
             None => editing || has_selection,
         };
         if for_selection {
             items.push(item(alt_label, AlternativesForSelection));
-            if ai {
-                items.push(item(tr!("AI alternatives for selection"), AiAlternatives));
-            }
+        }
+        // AI's alternatives, the Review passes and Translate, in a menu of their own.
+        if let Some(tasks) = ai {
+            items.push(plain(tr!("AI"), Some(Command::Submenu(Sub::Ai { group: ai_group, selection: for_selection, tasks }))));
         }
         if editing && ghosted {
             items.push(item(tr!("Put Back"), GhostToggle));
@@ -564,6 +619,7 @@ impl Workspace {
             return None;
         };
         let in_cut = self.selection_in_cut(cx).is_some();
+        let ai = (crate::lab::AiState::of(cx) == crate::lab::AiState::Ready).then(|| self.ai_tasks(cx));
         let button = |id: &'static str, icon: AnyElement, label: &'static str| {
             div()
                 .id(id)
@@ -602,7 +658,21 @@ impl Workspace {
                 .on_click(cx.listener(|this, _, window, cx| this.selection_button(Box::new(AddComment), window, cx)))
                 .test_support()
                 .into_any_element();
-            vec![alternatives, sep(), comment, cut("sel-cut", tr!("Cut"))]
+            let mut v = vec![alternatives, sep(), comment, cut("sel-cut", tr!("Cut"))];
+            if let Some(tasks) = ai {
+                v.push(
+                    button("sel-ai", icon("chrome/robot.svg", theme::text_2()), tr!("AI"))
+                        .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+                            let p = e.position();
+                            let items = Sub::Ai { group: None, selection: true, tasks: tasks.clone() }.items();
+                            this.context_menu = Some(ContextMenu { at: point(p.x - px(14.), p.y + px(16.)), heading: None, items, up: false, under: None });
+                            cx.notify();
+                        }))
+                        .test_support()
+                        .into_any_element(),
+                );
+            }
+            v
         };
         Some(
             deferred(
@@ -638,8 +708,13 @@ impl Workspace {
 
     pub fn render_context_menu(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.context_menu.as_ref()?;
-        let under = menu.under.as_deref().map(|m| Self::menu_box(m, false, cx));
-        let top = Self::menu_box(menu, true, cx);
+        // The menus it was opened from, each under the next.
+        let mut chain = vec![menu];
+        while let Some(m) = chain.last().and_then(|m| m.under.as_deref()) {
+            chain.push(m);
+        }
+        let under: Vec<AnyElement> = chain.iter().enumerate().skip(1).rev().map(|(depth, m)| Self::menu_box(m, depth, cx)).collect();
+        let top = Self::menu_box(menu, 0, cx);
         Some(
             div()
                 .id("context-menu-backdrop")
@@ -661,9 +736,11 @@ impl Workspace {
         )
     }
 
-    /// One menu's box. `top` is the menu taking clicks; the one it was opened from is drawn under
-    /// it, and a press there closes the top one (on a recent row, a right press opens that row's).
-    fn menu_box(menu: &ContextMenu, top: bool, cx: &mut Context<Self>) -> AnyElement {
+    /// One menu's box. `depth` 0 is the menu taking clicks; the ones it was opened from are drawn
+    /// under it, and a press on one closes the menus over it (on a recent row, a right press opens
+    /// that row's).
+    fn menu_box(menu: &ContextMenu, depth: usize, cx: &mut Context<Self>) -> AnyElement {
+        let top = depth == 0;
         let at = menu.at;
         let corner = if menu.up { Anchor::BottomLeft } else { Anchor::TopLeft };
         let heading = menu.heading.clone();
@@ -675,7 +752,8 @@ impl Workspace {
                 None => div().h(px(1.)).my(px(5.)).mx(px(6.)).bg(c(theme::menu_sep())).into_any_element(),
                 Some(it) => {
                     let enabled = it.command.is_some();
-                    let keys = it.shortcut.as_ref().and_then(|a| shortcut_label(a.as_ref(), cx)).or(it.keys.map(crate::os_text::key));
+                    let opens = matches!(it.command, Some(Command::Submenu(_)));
+                    let keys = it.shortcut.as_ref().and_then(|a| shortcut_label(a.as_ref(), cx)).or(it.keys.map(crate::os_text::key)).or(opens.then(|| "›".to_string()));
                     let mut item_div = div()
                         .id((if top { "menu" } else { "menu-under" }, i))
                         .flex()
@@ -688,7 +766,7 @@ impl Workspace {
                         .rounded(px(5.))
                         .text_color(if enabled { c(theme::menu_text()) } else { c(theme::menu_disabled()) })
                         .when(enabled && top, |d| d.cursor_pointer().hover(|d| d.bg(c(theme::menu_hover()))))
-                        .when(top, |d| d.on_click(cx.listener(move |this, _, window, cx| this.run_menu_item(i, window, cx))))
+                        .when(top, |d| d.on_click(cx.listener(move |this, e: &ClickEvent, window, cx| this.run_menu_item(i, e.position(), window, cx))))
                         .child(
                             div()
                                 .flex()
@@ -710,12 +788,19 @@ impl Workspace {
                 }
             })
             .collect();
-        fn close_top(this: &mut Workspace, _: &gpui::MouseDownEvent, _: &mut Window, cx: &mut Context<Workspace>) {
+        let close_over = move |this: &mut Workspace, _: &gpui::MouseDownEvent, _: &mut Window, cx: &mut Context<Workspace>| {
             cx.stop_propagation();
-            this.close_top_menu(cx);
-        }
+            for _ in 0..depth {
+                this.close_top_menu(cx);
+            }
+        };
+        let id: ElementId = match depth {
+            0 => "context-menu".into(),
+            1 => "context-menu-under".into(),
+            d => ElementId::NamedInteger("context-menu-under".into(), d as u64),
+        };
         let panel = div()
-            .id(if top { "context-menu" } else { "context-menu-under" })
+            .id(id)
             .occlude()
             .min_w(px(320.))
             .p(px(5.))
@@ -735,7 +820,7 @@ impl Workspace {
                 if top {
                     d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 } else {
-                    d.on_mouse_down(MouseButton::Left, cx.listener(close_top)).on_mouse_down(MouseButton::Right, cx.listener(close_top))
+                    d.on_mouse_down(MouseButton::Left, cx.listener(close_over)).on_mouse_down(MouseButton::Right, cx.listener(close_over))
                 }
             })
             .children(heading.map(|(text, warn)| {
@@ -783,10 +868,21 @@ impl Workspace {
             .iter()
             .position(|it| it.as_ref().is_some_and(|it| it.label.as_ref() == label))
             .unwrap_or_else(|| panic!("no menu item {label:?}"));
-        self.run_menu_item(i, window, cx);
+        let at = menu.at;
+        self.run_menu_item(i, at, window, cx);
     }
 
-    fn run_menu_item(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+    /// `click` is where the item was clicked: a submenu opens beside it.
+    fn run_menu_item(&mut self, i: usize, click: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        // A submenu keeps this menu open under it.
+        if let Some(Some(Item { command: Some(Command::Submenu(sub)), .. })) = self.context_menu.as_ref().and_then(|m| m.items.get(i)) {
+            let items = sub.items();
+            let Some(menu) = self.context_menu.take() else { return };
+            let at = point(menu.at.x.max(click.x - px(160.)) + px(300.), click.y - px(18.));
+            self.context_menu = Some(ContextMenu { at, heading: None, items, up: false, under: Some(Box::new(menu)) });
+            cx.notify();
+            return;
+        }
         let Some(menu) = self.context_menu.take() else { return };
         let under = menu.under;
         let Some(Some(item)) = menu.items.into_iter().nth(i) else { return };
@@ -846,7 +942,15 @@ impl Workspace {
             Some(Command::Comment(id, op)) => self.comment_op(id, op, window, cx),
             Some(Command::Theme(id, op)) => self.theme_op(&id, op, window, cx),
             Some(Command::MoveTab(tab, side)) => self.move_tab(tab, side, None, window, cx),
-            None => {}
+            Some(Command::RunPass(p)) => self.ai_task(crate::lab::pass_row(p), None, window, cx),
+            Some(Command::Translate(l)) => self.ai_task(crate::lab::TRANSLATE_ROW, Some(l), window, cx),
+            Some(Command::TranslateOther) => {
+                self.open_review(window, cx);
+                self.lab.results = false;
+                self.lab.at = crate::lab::TRANSLATE_ROW;
+                self.open_language_list(window, cx);
+            }
+            Some(Command::Submenu(_)) | None => {}
         }
     }
 }

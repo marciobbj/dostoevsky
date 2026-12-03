@@ -1215,36 +1215,49 @@ impl Document {
         self.words_to_groups(offers, Scope::Sentence, false)
     }
 
+    /// A translation for each range (a paragraph, or the sentences of one), shown as an AI
+    /// version of a group of `Scope`; ranges that can't be grouped are skipped. One undo step;
+    /// returns the new groups in page order.
+    pub fn offer_translations(&mut self, offers: &[(Range<usize>, Scope, String)]) -> Result<Vec<GroupId>, EditError> {
+        let offers: Vec<(Range<usize>, Scope, Vec<String>)> = offers.iter().map(|(r, s, t)| (r.clone(), *s, vec![t.clone()])).collect();
+        self.offer_groups(&offers, true)
+    }
+
     fn words_to_groups(&mut self, offers: &[(Range<usize>, Vec<String>)], scope: Scope, show: bool) -> Result<Vec<GroupId>, EditError> {
+        let offers: Vec<(Range<usize>, Scope, Vec<String>)> = offers.iter().map(|(r, alts)| (r.clone(), scope, alts.clone())).collect();
+        self.offer_groups(&offers, show)
+    }
+
+    fn offer_groups(&mut self, offers: &[(Range<usize>, Scope, Vec<String>)], show: bool) -> Result<Vec<GroupId>, EditError> {
         // Words can go (a cut version); sentences go by Trim or ⌘X, and a fix always says something.
-        let cuts = scope == Scope::Word && !show;
-        let mut order: Vec<(&Range<usize>, Vec<&String>)> = offers
+        let mut order: Vec<(&Range<usize>, Scope, Vec<&String>)> = offers
             .iter()
-            .map(|(r, alts)| {
+            .map(|(r, scope, alts)| {
+                let cuts = *scope == Scope::Word && !show;
                 let mut kept: Vec<&String> = Vec::new();
                 for a in alts {
                     if !a.is_empty() || (cuts && !kept.iter().any(|k| k.is_empty())) {
                         kept.push(a);
                     }
                 }
-                (r, kept)
+                (r, *scope, kept)
             })
-            .filter(|(r, alts)| !r.is_empty() && !alts.is_empty() && r.end <= self.len())
+            .filter(|(r, _, alts)| !r.is_empty() && !alts.is_empty() && r.end <= self.len())
             .collect();
-        order.sort_by_key(|(r, _)| std::cmp::Reverse(r.start));
+        order.sort_by_key(|(r, _, _)| std::cmp::Reverse(r.start));
         let ids: Vec<(GroupId, VariantId, Vec<VariantId>)> = order
             .iter()
-            .map(|(_, alts)| (GroupId(self.alloc_id()), VariantId(self.alloc_id()), alts.iter().map(|_| VariantId(self.alloc_id())).collect()))
+            .map(|(_, _, alts)| (GroupId(self.alloc_id()), VariantId(self.alloc_id()), alts.iter().map(|_| VariantId(self.alloc_id())).collect()))
             .collect();
         self.transact(None, |d| {
             let mut made = Vec::new();
             let mut last_start = usize::MAX;
-            for ((range, alts), (gid, vid, alt_ids)) in order.iter().zip(ids) {
+            for ((range, scope, alts), (gid, vid, alt_ids)) in order.iter().zip(ids) {
                 if range.end > last_start {
                     continue;
                 }
                 let before = d.state.clone();
-                if wrap(&mut d.state.page, range.start, range.end, scope, gid, vid).is_err() {
+                if wrap(&mut d.state.page, range.start, range.end, *scope, gid, vid).is_err() {
                     d.state = before;
                     continue;
                 }

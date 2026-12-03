@@ -318,7 +318,7 @@ impl Workspace {
                         return;
                     }
                 }
-                let mut menu = crate::context_menu::ContextMenu::page(*at, word, group, ghosted, !sel.is_empty(), spelling, look_up, crate::assist::on(cx), self.model.read(cx).layer);
+                let mut menu = crate::context_menu::ContextMenu::page(*at, word, group, ghosted, !sel.is_empty(), spelling, look_up, crate::assist::on(cx).then(|| self.ai_tasks(cx)), self.model.read(cx).layer);
                 // Comments are editing's: writing's menu offers none.
                 if self.model.read(cx).layer {
                     menu.add_comment_items(comment, !ghosted);

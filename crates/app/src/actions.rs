@@ -126,7 +126,7 @@ actions!(
 actions!(
     lab,
     [
-        LabMenuUp, LabMenuDown, LabMenuLeft, LabMenuRight, LabMenuRun, LabMenu1, LabMenu2, LabMenu3, LabMenu4, LabEscape, TrimLessFine,
+        LabMenuUp, LabMenuDown, LabMenuLeft, LabMenuRight, LabMenuRun, LabMenu1, LabMenu2, LabMenu3, LabMenu4, LabMenu5, LabEscape, TrimLessFine,
         TrimMoreFine, ReviewSecondary, ReviewKeep, ReviewComment
     ]
 );
@@ -431,6 +431,7 @@ fn mac_bindings() -> Vec<(&'static str, Option<&'static str>, Box<dyn Action>)> 
         ("2", Some("Review"), Box::new(LabMenu2) as Box<dyn Action>),
         ("3", Some("Review"), Box::new(LabMenu3) as Box<dyn Action>),
         ("4", Some("Review"), Box::new(LabMenu4) as Box<dyn Action>),
+        ("5", Some("Review"), Box::new(LabMenu5) as Box<dyn Action>),
         ("escape", Some("Review"), Box::new(LabEscape) as Box<dyn Action>),
         ("cmd-z", Some("Review"), Box::new(Undo) as Box<dyn Action>),
         ("cmd-shift-z", Some("Review"), Box::new(Redo) as Box<dyn Action>),

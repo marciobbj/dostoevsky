@@ -710,6 +710,26 @@ fn offered_sentences_become_sentence_groups_around_their_word_groups() {
 }
 
 #[test]
+fn translations_show_as_paragraph_and_sentence_groups_in_one_step() {
+    let mut d = Document::from_text("Он вышел. Было жарко.\n\nВсё было чужим. Он ждал.");
+    let w = d.offer_words(&[(at(&d, "жарко"), vec!["душно".to_string()])]).unwrap()[0];
+    let p1 = at(&d, "Он вышел. Было жарко.");
+    let s2 = at(&d, "Всё было чужим.");
+    let ids = d
+        .offer_translations(&[(p1, Scope::Paragraph, "He went out. It was hot.".into()), (s2, Scope::Sentence, "Everything was strange.".into())])
+        .unwrap();
+    ok(&d);
+    assert_eq!(ids.len(), 2);
+    let (a, b) = (d.group(ids[0]).unwrap(), d.group(ids[1]).unwrap());
+    assert_eq!((a.scope, b.scope), (Scope::Paragraph, Scope::Sentence));
+    assert_eq!((a.active, b.active), (1, 1), "the translations show");
+    assert_eq!(d.text(), "He went out. It was hot.\n\nEverything was strange. Он ждал.");
+    assert!(d.group(w).is_some(), "the word group stays inside the original");
+    assert!(d.undo());
+    assert_eq!(d.text(), "Он вышел. Было жарко.\n\nВсё было чужим. Он ждал.", "one ⌘Z for them all");
+}
+
+#[test]
 fn settle_many_and_ghost_many_are_one_step() {
     let mut d = Document::from_text("You pick teh word and it dont matter at all.");
     let ids = d.fix_words(&[(at(&d, "teh"), "the".into()), (at(&d, "dont"), "doesn't".into())]).unwrap();

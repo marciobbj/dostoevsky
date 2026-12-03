@@ -391,12 +391,14 @@ pub struct AiPrefs {
     /// Asked once per service off this Mac, before its first request.
     pub allowed: Vec<ai::ServiceKind>,
     pub ideas: usize,
+    /// Translate's languages, most recent first (`ai::translate::remember`).
+    pub translate_recent: Vec<String>,
 }
 
 impl Default for AiPrefs {
     fn default() -> Self {
         // OpenRouter is listed from the start, waiting for Connect.
-        AiPrefs { enabled: true, services: vec![ai::Service::new(ai::ServiceKind::OpenRouter)], quick: None, deep: None, allowed: Vec::new(), ideas: 5 }
+        AiPrefs { enabled: true, services: vec![ai::Service::new(ai::ServiceKind::OpenRouter)], quick: None, deep: None, allowed: Vec::new(), ideas: 5, translate_recent: Vec::new() }
     }
 }
 
@@ -617,7 +619,7 @@ mod tests {
             "sounds", "volume", "hover_label", "selection_buttons", "wheel", "remember_pairings", "ghost_opacity", "cut_look",
             "comment_look", "counter_shows", "effects", "autosave", "backups", "default_folder", "sidebar_width", "overflow_width", "ai",
             "check_updates", "auto_update", "panels", "panel_tabs"];
-        const RESET_AI: &[&str] = &["enabled", "quick", "deep", "ideas"];
+        const RESET_AI: &[&str] = &["enabled", "quick", "deep", "ideas", "translate_recent"];
         let keys = |v: &serde_json::Value| {
             let mut k: Vec<String> = v.as_object().unwrap().keys().cloned().collect();
             k.sort();
