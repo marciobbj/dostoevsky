@@ -14,7 +14,7 @@ use crate::actions::*;
 use crate::markdown::{self, BlockKind, LineStyle, Span};
 use crate::drag::TextDrag;
 use crate::model::DocModel;
-use crate::prefs::{Alignment, HiddenLook, ParagraphLook, Prefs, StaysVisible, WheelSwitch, ZenFade, ZenFocus};
+use crate::prefs::{Alignment, CaretShape, HiddenLook, ParagraphLook, Prefs, StaysVisible, WheelSwitch, ZenFade, ZenFocus};
 use crate::sentence_keys;
 use crate::text::TextIndex;
 use crate::theme::{self, c, ca};
@@ -288,6 +288,10 @@ pub struct Layout {
     column_width: Pixels,
     pub(crate) line_height: Pixels,
     font_size: Pixels,
+    /// An `n`'s width: how wide the underline caret is.
+    caret_w: Pixels,
+    /// The body font's baseline below a row's top, for a line with no glyphs to measure.
+    caret_baseline: Pixels,
     total_height: Pixels,
     pub(crate) bounds: Bounds<Pixels>,
     index: Rc<TextIndex>,
@@ -376,6 +380,16 @@ impl Layout {
             self.origin.x + b.shift(r) + x,
             self.origin.y + b.y + self.line_height * r as f32,
         ))
+    }
+
+    /// How far below its row's top the baseline of `c`'s line runs.
+    fn baseline_at(&self, c: usize) -> Pixels {
+        let line = self.index.line_of(c.min(self.index.len()));
+        // An empty line (an empty field) has no glyphs, so no ascent of its own.
+        match self.line_box(line).map(|b| &b.shaped.wrapped.unwrapped_layout) {
+            Some(ul) if ul.ascent > px(0.) => (self.line_height - ul.ascent - ul.descent) / 2. + ul.ascent,
+            _ => self.caret_baseline,
+        }
     }
 
     pub fn index_for(&self, p: Point<Pixels>) -> usize {
@@ -934,7 +948,7 @@ impl TextView {
                     .timer(Duration::from_millis(530))
                     .await;
                 let alive = this.update(cx, |v, cx| {
-                    if v.blink_epoch.elapsed() > Duration::from_millis(500) {
+                    if v.blink_epoch.elapsed() > Duration::from_millis(500) && !(v.caret_on && caret_steady(cx)) {
                         v.caret_on = !v.caret_on;
                         cx.notify();
                     }
@@ -3192,6 +3206,10 @@ impl TextView {
         let regular = Font { features: FontFeatures::disable_ligatures(), ..font(m.family.clone()) };
         let regular_id = ts.resolve_font(&regular);
         let char_w = average_letter(|c| ts.advance(regular_id, m.font_size, c).ok().map(|s| s.width)).unwrap_or(m.font_size * 0.6);
+        let caret_w = ts.advance(regular_id, m.font_size, 'n').map_or(char_w, |s| s.width);
+        // As a shaped line puts it; the font's descent comes back negative.
+        let (ascent, descent) = (ts.ascent(regular_id, m.font_size), ts.descent(regular_id, m.font_size).abs());
+        let caret_baseline = (m.line_height - ascent - descent) / 2. + ascent;
         let (column_width, left) = if self.mode == Mode::Page {
             let w = (char_w * m.column_chars as f32).min(bounds.size.width - px(80.)).max(px(120.));
             // Centred in the window, not in what the panels leave, so opening one doesn't move text.
@@ -3585,6 +3603,8 @@ impl TextView {
             column_width,
             line_height: m.line_height,
             font_size: m.font_size,
+            caret_w,
+            caret_baseline,
             total_height: y,
             bounds,
             index: idx,
@@ -3749,6 +3769,8 @@ impl Element for PageElement {
         let flash = view.flash.clone();
         let caret = view.caret();
         let caret_on = view.caret_on;
+        let caret_steady = caret_steady(cx);
+        let caret_shape = shape_in(mode, Prefs::get(cx).caret);
         let now = Instant::now();
         let caret_slide = view.caret_slide;
         let placeholder = view.placeholder.clone();
@@ -4177,17 +4199,13 @@ impl Element for PageElement {
 
             chip_rect.set(chip.as_ref().and_then(|chip| paint_chip(&layout, chip, window, cx)));
 
-            if focused && sel.is_empty() && (caret_on || mode == Mode::Field) {
+            if focused && sel.is_empty() && (caret_on || caret_steady || mode == Mode::Field) {
                 let p = match caret_slide {
                     Some(s) if s.sliding(now) => Some(layout.origin + s.at(now)),
                     _ => layout.point_for(caret),
                 };
-                if let Some(p) = p {
-                    let h = (m.font_size * 1.45).min(lh);
-                    window.paint_quad(fill(
-                        Bounds::new(point(p.x - px(1.), p.y + (lh - h) / 2.), size(px(2.), h)),
-                        c(theme::accent()),
-                    ));
+                if let Some(q) = p.and_then(|p| caret_quad(caret_shape, p, lh, m.font_size, layout.baseline_at(caret), layout.caret_w)) {
+                    window.paint_quad(fill(q, c(theme::accent())));
                 }
             }
         });
@@ -4195,6 +4213,35 @@ impl Element for PageElement {
         if animating {
             window.request_animation_frame();
         }
+    }
+}
+
+/// Blinking off in Preferences, or by the system (Windows' Cursor blink rate: None).
+fn caret_steady(cx: &App) -> bool {
+    !Prefs::get(cx).caret_blink || !crate::platform::caret_blinks()
+}
+
+/// A field keeps a bar when the caret is hidden: an empty box with no caret looks dead.
+fn shape_in(mode: Mode, shape: CaretShape) -> CaretShape {
+    match (mode, shape) {
+        (Mode::Field, CaretShape::Hidden) => CaretShape::Bar,
+        _ => shape,
+    }
+}
+
+/// The caret's rectangle: `at` is the top-left of its slot (row top), `baseline` is measured
+/// from the row's top, and `letter` is an `n`'s width. Always inside the row, so no shape moves text.
+pub(crate) fn caret_quad(shape: CaretShape, at: Point<Pixels>, line_height: Pixels, font_size: Pixels, baseline: Pixels, letter: Pixels) -> Option<Bounds<Pixels>> {
+    match shape {
+        CaretShape::Bar => {
+            let h = (font_size * 1.45).min(line_height);
+            Some(Bounds::new(point(at.x - px(1.), at.y + (line_height - h) / 2.), size(px(2.), h)))
+        }
+        CaretShape::Underline => {
+            let top = (baseline + (font_size * 0.12).max(px(1.5))).min(line_height - px(2.));
+            Some(Bounds::new(point(at.x, at.y + top), size(letter, px(2.))))
+        }
+        CaretShape::Hidden => None,
     }
 }
 
@@ -4459,8 +4506,34 @@ fn paint_chip(layout: &Layout, chip: &(VisibleGroup, String), window: &mut Windo
 #[cfg(test)]
 mod tests {
     // Not `super::*`: the gpui glob would shadow `#[test]`.
-    use super::{increment_ordered, map_through_diff};
+    use super::{caret_quad, increment_ordered, map_through_diff, shape_in, Mode};
+    use crate::prefs::CaretShape;
     use crate::text::TextIndex;
+    use gpui_kit::{point, px};
+
+    #[test]
+    fn caret_shapes() {
+        // A 19 px page font on 34 px rows, its baseline 24 px down, an `n` 11.4 px wide.
+        let (at, lh, fs, base, n) = (point(px(100.), px(340.)), px(34.), px(19.), px(24.), px(11.4));
+        let bar = caret_quad(CaretShape::Bar, at, lh, fs, base, n).unwrap();
+        assert_eq!((bar.left(), bar.size.width), (px(99.), px(2.)), "a 2 px bar centred on the slot");
+        assert_eq!(bar.top() - at.y, lh - bar.bottom() + at.y, "centred on the row");
+        let line = caret_quad(CaretShape::Underline, at, lh, fs, base, n).unwrap();
+        assert_eq!((line.left(), line.size.width, line.size.height), (px(100.), n, px(2.)), "one n wide from the slot");
+        assert!(line.top() > at.y + base && line.bottom() <= at.y + lh, "under the baseline, inside the row: {line:?}");
+        // Rows barely taller than the font: still inside.
+        let tight = caret_quad(CaretShape::Underline, at, px(20.), fs, px(17.), n).unwrap();
+        assert!(tight.bottom() <= at.y + px(20.), "{tight:?}");
+        assert_eq!(caret_quad(CaretShape::Hidden, at, lh, fs, base, n), None);
+    }
+
+    #[test]
+    fn a_field_keeps_a_bar() {
+        assert_eq!(shape_in(Mode::Field, CaretShape::Hidden), CaretShape::Bar);
+        assert_eq!(shape_in(Mode::Field, CaretShape::Underline), CaretShape::Underline);
+        assert_eq!(shape_in(Mode::Page, CaretShape::Hidden), CaretShape::Hidden);
+        assert_eq!(shape_in(Mode::Comment(doc_model::CommentId(1)), CaretShape::Hidden), CaretShape::Hidden);
+    }
 
     #[test]
     fn diff_mapping() {

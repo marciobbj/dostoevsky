@@ -1,3 +1,16 @@
+/// Whether the system lets carets blink: Windows' Cursor blink rate can be None (Keyboard settings);
+/// macOS and Linux have no such switch, so Preferences → Writing → Blinking decides alone.
+pub fn caret_blinks() -> bool {
+    #[cfg(all(windows, not(test)))]
+    {
+        // SAFETY: GetCaretBlinkTime takes nothing and only reads a system setting.
+        let ms = unsafe { windows::Win32::UI::WindowsAndMessaging::GetCaretBlinkTime() };
+        ms != u32::MAX
+    }
+    #[cfg(not(all(windows, not(test))))]
+    true
+}
+
 #[cfg(target_os = "macos")]
 pub fn reduce_motion() -> bool {
     use objc2_app_kit::NSWorkspace;

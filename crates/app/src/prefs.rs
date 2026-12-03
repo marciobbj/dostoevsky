@@ -195,6 +195,17 @@ impl HiddenLook {
     }
 }
 
+/// The caret's look on the page, in notes and in fields; a field keeps a bar when it's hidden.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CaretShape {
+    #[default]
+    Bar,
+    /// A line under the next character, one `n` wide.
+    Underline,
+    Hidden,
+}
+
 /// What Private mode leaves readable around the caret.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -286,6 +297,8 @@ pub struct Prefs {
     /// A ⇧ tapped alone grows the selection.
     pub tap_shift: bool,
     pub spell_check: SpellCheck,
+    pub caret: CaretShape,
+    pub caret_blink: bool,
     pub zen_writing: bool,
     pub zen_focus: ZenFocus,
     pub zen_fade: ZenFade,
@@ -432,6 +445,8 @@ impl Default for Prefs {
             smart_punctuation: true,
             tap_shift: false,
             spell_check: SpellCheck::Always,
+            caret: CaretShape::Bar,
+            caret_blink: true,
             zen_writing: true,
             zen_focus: ZenFocus::Paragraph,
             zen_fade: ZenFade::Off,

@@ -11,7 +11,7 @@ use crate::actions::*;
 use crate::context_menu::shortcut_label;
 use crate::format;
 use crate::markdown::{BlockKind, LineStyle, Span};
-use crate::prefs::{Alignment, Appearance, Autosave, CommentLook, CutLook, Effects, HandFont, HiddenLook, ParagraphLook, Prefs, SpellCheck, StaysVisible, WheelSwitch, ZenFade, ZenFocus};
+use crate::prefs::{Alignment, Appearance, Autosave, CaretShape, CommentLook, CutLook, Effects, HandFont, HiddenLook, ParagraphLook, Prefs, SpellCheck, StaysVisible, WheelSwitch, ZenFade, ZenFocus};
 use crate::theme::{self, c, ca};
 use crate::workspace::Workspace;
 
@@ -251,6 +251,23 @@ fn swatch(a: Appearance) -> AnyElement {
         .when(a == Appearance::System, |d| d.child(div().absolute().right_0().top_0().w(px(9.)).h_full().bg(c(dark.bg))))
         .child(line(10., 2.5))
         .child(line(7., 6.))
+        .into_any_element()
+}
+
+/// Each caret shape after an `a`, as on the page.
+fn caret_swatch(shape: CaretShape) -> AnyElement {
+    let mark = |left: f32, top: f32, w: f32, h: f32| div().absolute().left(px(left)).top(px(top)).w(px(w)).h(px(h)).bg(c(theme::accent()));
+    div()
+        .relative()
+        .w(px(16.))
+        .h(px(14.))
+        .font_family(theme::PLEX)
+        .text_size(px(12.))
+        .line_height(px(14.))
+        .text_color(c(theme::text()))
+        .child("a")
+        .when(shape == CaretShape::Bar, |d| d.child(mark(8., 1., 1.5, 12.)))
+        .when(shape == CaretShape::Underline, |d| d.child(mark(8., 12.5, 7., 1.5)))
         .into_any_element()
 }
 
@@ -816,6 +833,27 @@ impl Workspace {
                     ),
                 )
                 .into_any_element(),
+                // The caret looks the same in writing and editing.
+                heading(tr!("CARET")),
+                row(
+                    trc!("caret", "Shape"),
+                    None,
+                    segmented_with(
+                        "caret-shape",
+                        [(CaretShape::Bar, trc!("caret shape", "Bar")), (CaretShape::Underline, trc!("caret shape", "Underline")), (CaretShape::Hidden, trc!("caret shape", "Hidden"))]
+                            .into_iter()
+                            .map(|(v, l)| (v, l.to_string(), Some(caret_swatch(v)), None))
+                            .collect(),
+                        p.caret,
+                        |p, v| p.caret = v,
+                    ),
+                )
+                .into_any_element(),
+                // Hidden keeps it set: fields still draw a bar, and it blinks or not.
+                div()
+                    .when(p.caret == CaretShape::Hidden, |d| d.opacity(0.4))
+                    .child(row(tr!("Blinking"), None, toggle("caret-blink", p.caret_blink, |p, v| p.caret_blink = v)))
+                    .into_any_element(),
             ],
             PrefSection::Editing => self.editing_rows(&p, cx),
             PrefSection::Ai => self.render_ai_prefs(cx),

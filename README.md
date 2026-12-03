@@ -83,6 +83,10 @@ how you write: macOS's checker on a Mac, Windows' own (the one Word and Edge sha
 *Check spelling* (Preferences → Writing) is Always, Editing only (writing mode stays unmarked)
 or Off.
 
+The caret (Preferences → Writing → *Caret*) is a bar, an underline under the next letter, or
+hidden, in writing and editing alike; *Blinking* turns its blink off. A hidden caret still
+shows as a bar in Find and other fields.
+
 **Sentences.** ⌃⌘← / ⌃⌘→ walk by sentence (⇧ selects), and ⌃⌘↑ grows the selection from a
 word to its group, its sentence, then its paragraph (⌃⌘↓ steps back). In editing, ⌥↑ / ⌥↓ move
 a selected sentence or paragraph past its neighbour, with the spaces fixed and its versions

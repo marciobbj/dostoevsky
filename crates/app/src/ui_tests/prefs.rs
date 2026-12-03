@@ -68,6 +68,13 @@ fn pref_1_every_setting_can_be_changed() {
     assert!(p.zen_writing && p.typewriter && !p.smart_punctuation);
     assert_eq!(p.spell_check, crate::prefs::SpellCheck::Editing);
     assert!(!ui.has_element("tap-shift"), "Tap ⇧ lives in General");
+    scroll_to(&mut ui, "caret-blink");
+    assert_eq!(ui.element(("caret-shape", 0usize)).selected(), Some(true), "the caret starts a bar");
+    assert_eq!(ui.element("caret-blink").checked(), Some(true), "and blinking");
+    ui.click_id(("caret-shape", 1usize));
+    ui.click_id("caret-blink");
+    let p = prefs(&ui);
+    assert_eq!((p.caret, p.caret_blink), (crate::prefs::CaretShape::Underline, false));
 
     ui.click_id("nav-editing");
     for id in ["hover-label", "memory", "sounds"] {
@@ -518,5 +525,18 @@ fn text_size_shortcut_rows() {
     let labels: Vec<&str> = app.1.iter().map(|(l, _)| l.as_ref()).collect();
     for wanted in ["Bigger text", "Smaller text", "Default text size"] {
         assert!(labels.contains(&wanted), "{labels:?} is missing {wanted}");
+    }
+}
+
+/// The caret's shape is drawn on the rows, never in them: switching it moves no text.
+#[test]
+fn caret_shape_moves_no_text() {
+    use crate::prefs::CaretShape;
+    let mut ui = Ui::open(DOC);
+    let at = |ui: &Ui| [0, 17, 40, 63].map(|c| ui.point_for(c));
+    let bar = at(&ui);
+    for shape in [CaretShape::Underline, CaretShape::Hidden, CaretShape::Bar] {
+        ui.set_prefs(|p| p.caret = shape);
+        assert_eq!(at(&ui), bar, "{shape:?}");
     }
 }
