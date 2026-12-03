@@ -540,3 +540,68 @@ fn caret_shape_moves_no_text() {
         assert_eq!(at(&ui), bar, "{shape:?}");
     }
 }
+
+/// Reset All Settings: asks, then every window has the defaults; the language, AI connections,
+/// themes, remembered steers and the Recent list stay, and the old settings are kept beside prefs.json.
+#[test]
+fn reset_all_settings_keeps_what_isnt_a_setting() {
+    let mut ui = Ui::open(DOC);
+    let support = crate::files::support_dir().unwrap();
+    let theme = support.join("Themes").join("mine.json");
+    std::fs::create_dir_all(theme.parent().unwrap()).unwrap();
+    let own = [
+        (theme, r#"{"name":"Mine"}"#),
+        // keymap.json lives outside the support folder (and tests run without one).
+        (support.join("steers.json"), r#"{}"#),
+        (support.join("recent.json"), r#"["/tmp/chapter.md"]"#),
+    ];
+    for (path, text) in &own {
+        std::fs::write(path, text).unwrap();
+    }
+    ui.set_prefs(|p| {
+        p.font_size = 21.;
+        p.private_mode = true;
+        p.sidebar_width = 400.;
+        p.language = Some("en".into());
+        p.welcome_shown = true;
+        p.ai.ideas = 8;
+        p.ai.services.push(ai::Service::new(ai::ServiceKind::Ollama));
+    });
+    let before = prefs(&ui);
+    // A second window takes the defaults at the same moment.
+    let second = {
+        let model = crate::model::DocModel::new(doc_model::Document::new());
+        let options = gpui_kit::WindowOptions::default();
+        ui.app.open_window_with_options(options, |window, cx| crate::workspace::Workspace::new(model, window, cx))
+    };
+
+    ui.keys("cmd-,");
+    scroll_to(&mut ui, "reset-settings");
+    ui.click_id("reset-settings");
+    ui.answer_prompt("Cancel");
+    assert_eq!(prefs(&ui), before, "Cancel changes nothing");
+
+    ui.click_id("reset-settings");
+    ui.answer_prompt("Reset");
+    let after = prefs(&ui);
+    assert_eq!(after, before.reset());
+    assert_eq!((after.font_size, after.private_mode, after.ai.ideas), (19., false, 5));
+    assert_eq!(after.sidebar_width, crate::sidebar::WIDTH);
+    assert_eq!(after.language.as_deref(), Some("en"), "the language stays");
+    assert!(after.welcome_shown, "the welcome page doesn't come back");
+    assert!(after.ai.service(ai::ServiceKind::Ollama).is_some(), "AI connections stay");
+    assert_eq!(second.read(|_, cx| Prefs::get(cx).font_size), 19.);
+    assert_eq!(ui.read(|_, cx| crate::workspace::sidebar_width(cx)), crate::sidebar::WIDTH);
+    assert_eq!(ui.status().as_deref(), Some("Settings reset"));
+
+    let saved = |name: &str| serde_json::from_slice::<Prefs>(&std::fs::read(support.join(name)).unwrap()).unwrap();
+    assert_eq!(saved("prefs.json"), after);
+    assert_eq!(saved("prefs-before-reset.json"), before, "the old settings are kept for support");
+    for (path, text) in &own {
+        assert_eq!(std::fs::read_to_string(path).unwrap(), *text, "{path:?} is untouched");
+    }
+
+    // Nothing left to reset: the button is greyed and asks nothing.
+    ui.click_id("reset-settings");
+    assert!(!ui.app.has_pending_prompt());
+}

@@ -537,6 +537,30 @@ impl Prefs {
         cx.global::<Prefs>()
     }
 
+    /// Reset All Settings (Preferences → General): the defaults, keeping the language (reset, it
+    /// would strand anyone not writing the app in their system's language), the AI services
+    /// connected and allowed (their keys stay in the Keychain), and what the app remembers
+    /// about itself, so the welcome page and What's new don't come back. The model picks go;
+    /// `assist::reset_prefs` fills them again from the services.
+    pub fn reset(&self) -> Prefs {
+        Prefs {
+            language: self.language.clone(),
+            ai: AiPrefs { services: self.ai.services.clone(), allowed: self.ai.allowed.clone(), ..AiPrefs::default() },
+            welcome_shown: self.welcome_shown,
+            last_seen_version: self.last_seen_version.clone(),
+            ..Prefs::default()
+        }
+    }
+
+    /// The settings as they were before Reset All Settings, beside `prefs.json`, for support.
+    pub fn save_before_reset(&self) {
+        if let Some(p) = Self::path().map(|p| p.with_file_name("prefs-before-reset.json")) {
+            if let Ok(json) = serde_json::to_vec_pretty(self) {
+                let _ = std::fs::write(p, json);
+            }
+        }
+    }
+
     /// `DOSTOEVSKY_LANG` (screenshot scripts pin English), the one chosen in Settings, or the
     /// first of macOS's that has a catalog.
     pub fn ui_language(&self) -> l10n::Lang {
@@ -578,6 +602,71 @@ mod tests {
         let new = read(r#"{"panels": {"writing": {"open": ["comments"]}}}"#);
         assert_eq!(new.writing.open, vec![PanelTab::Comments]);
         assert_eq!(new.editing.open, vec![PanelTab::Review], "editing's default");
+    }
+
+    /// Every field is sorted into reset or kept: a new one fails here until it's placed.
+    #[test]
+    fn reset_keeps_only_what_isnt_a_setting() {
+        use crate::prefs::{Appearance, CaretShape};
+        const KEPT: &[&str] = &["language", "welcome_shown", "last_seen_version"];
+        const KEPT_AI: &[&str] = &["services", "allowed"];
+        #[rustfmt::skip]
+        const RESET: &[&str] = &["appearance", "theme", "background_opacity", "font_family", "hand_font", "hand_headings", "font_size",
+            "column_chars", "line_spacing", "alignment", "hyphenation", "paragraphs", "smart_punctuation", "tap_shift", "spell_check",
+            "caret", "caret_blink", "zen_writing", "zen_focus", "zen_fade", "typewriter", "private_mode", "hidden_look", "stays_visible",
+            "sounds", "volume", "hover_label", "selection_buttons", "wheel", "remember_pairings", "ghost_opacity", "cut_look",
+            "comment_look", "counter_shows", "effects", "autosave", "backups", "default_folder", "sidebar_width", "overflow_width", "ai",
+            "check_updates", "auto_update", "panels", "panel_tabs"];
+        const RESET_AI: &[&str] = &["enabled", "quick", "deep", "ideas"];
+        let keys = |v: &serde_json::Value| {
+            let mut k: Vec<String> = v.as_object().unwrap().keys().cloned().collect();
+            k.sort();
+            k
+        };
+        let sorted = |a: &[&[&str]]| {
+            let mut k: Vec<String> = a.iter().flat_map(|s| s.iter().map(|s| s.to_string())).collect();
+            k.sort();
+            k
+        };
+        let json = serde_json::to_value(Prefs::default()).unwrap();
+        assert_eq!(keys(&json), sorted(&[KEPT, RESET]), "a field of Prefs isn't sorted into KEPT or RESET");
+        assert_eq!(keys(&json["ai"]), sorted(&[KEPT_AI, RESET_AI]), "a field of AiPrefs isn't sorted");
+
+        let mut own = Prefs {
+            appearance: Appearance::Light,
+            theme: "manuscript".into(),
+            font_size: 21.,
+            caret: CaretShape::Underline,
+            private_mode: true,
+            default_folder: Some("/tmp/writing".into()),
+            sidebar_width: 400.,
+            auto_update: Some(false),
+            language: Some("ru".into()),
+            welcome_shown: true,
+            last_seen_version: Some("1.1.0".into()),
+            ..Prefs::default()
+        };
+        own.ai.enabled = false;
+        own.ai.ideas = 8;
+        own.ai.quick = Some(ai::ModelRef { service: ai::ServiceKind::OpenRouter, model: "m".into() });
+        own.ai.services.push(ai::Service::new(ai::ServiceKind::Ollama));
+        own.ai.allowed.push(ai::ServiceKind::Ollama);
+        let reset = own.reset();
+        let (r, o) = (serde_json::to_value(&reset).unwrap(), serde_json::to_value(&own).unwrap());
+        let d = serde_json::to_value(Prefs::default()).unwrap();
+        for k in KEPT {
+            assert_eq!(r[k], o[k], "{k} is kept");
+        }
+        for k in KEPT_AI {
+            assert_eq!(r["ai"][k], o["ai"][k], "ai.{k} is kept");
+        }
+        for k in RESET.iter().filter(|k| **k != "ai") {
+            assert_eq!(r[k], d[k], "{k} is reset");
+        }
+        for k in RESET_AI {
+            assert_eq!(r["ai"][k], d["ai"][k], "ai.{k} is reset");
+        }
+        assert_eq!(reset.reset(), reset, "nothing left to reset");
     }
 
     #[test]

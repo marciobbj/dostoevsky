@@ -373,17 +373,24 @@ fn slider(id: &'static str, value: f32, min: f32, max: f32, w: Pixels, set: impl
 }
 
 pub(crate) fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, primary: bool) -> Stateful<Div> {
+    button_look(id, label, primary).cursor_pointer().hover(|d| d.bg(ca(theme::accent(), 0.28)))
+}
+
+/// A button that does nothing now: greyed, no hover.
+pub(crate) fn greyed_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
+    button_look(id, label, false).opacity(0.4)
+}
+
+fn button_look(id: impl Into<ElementId>, label: impl Into<SharedString>, primary: bool) -> Stateful<Div> {
     div()
         .id(id)
         .px_3()
         .py_1()
         .rounded_md()
-        .cursor_pointer()
         .border_1()
         .border_color(if primary { c(theme::accent()) } else { c(theme::line()) })
         .when(primary, |d| d.bg(ca(theme::accent(), 0.2)).text_color(c(theme::text())))
         .when(!primary, |d| d.text_color(c(theme::text_2())))
-        .hover(|d| d.bg(ca(theme::accent(), 0.28)))
         .child(label.into())
 }
 
@@ -1032,7 +1039,51 @@ impl Workspace {
                     ),
             )
             .into_any_element(),
+            {
+                // Greyed when a reset would change nothing.
+                let nothing = crate::assist::reset_prefs(p, cx) == *p;
+                div()
+                    .pt_5()
+                    .pb_2()
+                    .flex()
+                    .child(if nothing {
+                        greyed_button("reset-settings", tr!("Reset All Settings…")).test_support()
+                    } else {
+                        button("reset-settings", tr!("Reset All Settings…"), false)
+                            .on_click(cx.listener(|this, _, w, cx| this.confirm_reset(w, cx)))
+                            .test_support()
+                    })
+                    .into_any_element()
+            },
         ]
+    }
+
+    /// Reset All Settings: asks, keeps a copy of the old settings for support, then every window
+    /// takes the defaults at once (`Prefs::reset` says what stays).
+    fn confirm_reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rx = window.prompt(
+            PromptLevel::Warning,
+            tr!("Reset all settings?"),
+            Some(tr!(
+                "Preferences go back to how they were on a first launch. Your writing, themes, keyboard shortcuts, Recent list, AI keys and projects’ settings stay as they are."
+            )),
+            &[tr!("Reset"), tr!("Cancel")],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            if rx.await == Ok(0) {
+                let _ = this.update(cx, |this, cx| {
+                    let old = Prefs::get(cx).clone();
+                    old.save_before_reset();
+                    let new = crate::assist::reset_prefs(&old, cx);
+                    set_prefs(cx, |p| *p = new);
+                    // AI may have been off: its model lists load and fill the picks.
+                    crate::assist::on_prefs_open(cx);
+                    this.flash_status(tr!("Settings reset"), cx);
+                });
+            }
+        })
+        .detach();
     }
 
     /// Page: typography only, with the open document drawn above the rows so each change shows at once.

@@ -191,7 +191,8 @@ pub fn refresh_models(kind: ServiceKind, cx: &mut App) {
     .detach();
 }
 
-pub fn fill_empty_slots(kind: ServiceKind, cx: &mut App) {
+/// A service's own quick and deep models, from its list as it stands (none before it loads).
+fn default_slots(kind: ServiceKind, cx: &App) -> (Option<ModelRef>, Option<ModelRef>) {
     let models = models_of(kind, cx);
     let (mut q, mut d) = ai::service::default_models(kind, &models);
     // OpenRouter renamed a model: fall back to its family, then to anything.
@@ -202,18 +203,47 @@ pub fn fill_empty_slots(kind: ServiceKind, cx: &mut App) {
     if d.is_none() && kind == ServiceKind::OpenRouter {
         d = family("claude-opus").or_else(|| q.clone());
     }
-    let ai_prefs = &Prefs::get(cx).ai;
-    let (need_q, need_d) = (ai_prefs.quick.is_none(), ai_prefs.deep.is_none());
-    if (need_q && q.is_some()) || (need_d && d.is_some()) {
+    let r = |model| ModelRef { service: kind, model };
+    (q.map(r), d.map(r))
+}
+
+/// Empty slots take `kind`'s defaults; true if one did.
+fn fill_slots(ai_prefs: &mut crate::prefs::AiPrefs, kind: ServiceKind, cx: &App) -> bool {
+    let (q, d) = default_slots(kind, cx);
+    let mut filled = false;
+    if ai_prefs.quick.is_none() && q.is_some() {
+        ai_prefs.quick = q;
+        filled = true;
+    }
+    if ai_prefs.deep.is_none() && d.is_some() {
+        ai_prefs.deep = d;
+        filled = true;
+    }
+    filled
+}
+
+pub fn fill_empty_slots(kind: ServiceKind, cx: &mut App) {
+    let mut ai_prefs = Prefs::get(cx).ai.clone();
+    if fill_slots(&mut ai_prefs, kind, cx) {
         set_prefs(cx, |p| {
-            if need_q {
-                p.ai.quick = q.map(|model| ModelRef { service: kind, model });
-            }
-            if need_d {
-                p.ai.deep = d.map(|model| ModelRef { service: kind, model });
-            }
+            p.ai.quick = ai_prefs.quick;
+            p.ai.deep = ai_prefs.deep;
         });
     }
+}
+
+/// Reset All Settings: the defaults with the model picks already filled from the services
+/// that are ready, as they would fill themselves a moment later. Equal to the prefs as they
+/// are when there's nothing to reset.
+pub fn reset_prefs(p: &Prefs, cx: &mut App) -> Prefs {
+    let mut reset = p.reset();
+    let kinds: Vec<ServiceKind> = reset.ai.services.iter().map(|s| s.kind).collect();
+    for k in kinds {
+        if ready(k, cx) {
+            fill_slots(&mut reset.ai, k, cx);
+        }
+    }
+    reset
 }
 
 pub fn on_prefs_open(cx: &mut App) {
