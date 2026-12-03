@@ -98,6 +98,8 @@ updates = ["dep:update"]
 
 [dev-dependencies]
 gpui-kit = { version = "=0.8.0", default-features = false, features = ["assets", "test-support"] }
+# The hasher of GPUI's HashMap, to stand in a keyboard layout in keymap.rs's tests.
+rustc-hash = "2.1"
 
 # The CoreText text system on its own (the full Mac platform needs the main thread), so
 # headless UI tests shape text exactly like the app (src/ui_tests).

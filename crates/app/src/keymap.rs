@@ -174,17 +174,33 @@ pub fn apply_text(text: &str, cx: &mut App) -> Vec<String> {
     } else {
         parse(text, cx)
     };
+    let mapper = layout_mapper(cx);
     cx.clear_key_bindings();
-    let removed = parsed.removed;
-    let defaults = crate::actions::default_bindings_spec()
-        .into_iter()
-        .filter(|(keys, ctx, _)| !removed.iter().any(|(k, c)| k == keys && c.as_deref() == *ctx))
-        .map(|(keys, ctx, action)| KeyBinding::load(&keys, action, ctx.and_then(|c| KeyBindingContextPredicate::parse(c).ok()).map(Rc::new), false, None, &DummyKeyboardMapper))
-        .filter_map(Result::ok)
-        .collect::<Vec<_>>();
-    cx.bind_keys(defaults);
+    cx.bind_keys(default_bindings(&parsed.removed, mapper.as_ref()));
     cx.bind_keys(parsed.bindings);
     parsed.errors
+}
+
+/// The default bindings where this keyboard layout has their keys. On the Mac they move as macOS
+/// moves menu shortcuts: ⌘[ is ⌘Ö on a German keyboard, where [ needs ⌥ (GPUI's tables of Apple's
+/// moves, picked by the current layout). keymap.json's bindings are the keys as written. Off the
+/// Mac the keystroke itself is read by the key's place (16b10b2), so nothing moves.
+fn layout_mapper(cx: &App) -> Rc<dyn PlatformKeyboardMapper> {
+    if cfg!(target_os = "macos") {
+        cx.keyboard_mapper().clone()
+    } else {
+        Rc::new(DummyKeyboardMapper)
+    }
+}
+
+/// The defaults, less those keymap.json removes, laid out by `mapper`.
+fn default_bindings(removed: &[(String, Option<String>)], mapper: &dyn PlatformKeyboardMapper) -> Vec<KeyBinding> {
+    crate::actions::default_bindings_spec()
+        .into_iter()
+        .filter(|(keys, ctx, _)| !removed.iter().any(|(k, c)| k == keys && c.as_deref() == *ctx))
+        .map(|(keys, ctx, action)| KeyBinding::load(&keys, action, ctx.and_then(|c| KeyBindingContextPredicate::parse(c).ok()).map(Rc::new), true, None, mapper))
+        .filter_map(Result::ok)
+        .collect()
 }
 
 pub fn ensure_file() -> Option<PathBuf> {
@@ -199,6 +215,111 @@ pub fn ensure_file() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::strip_jsonc;
+
+    /// The layouts macOS moves shortcuts for, as GPUI's Mac platform lists them: (layout id, the
+    /// key a shortcut names → the key it moves to).
+    #[cfg(target_os = "macos")]
+    fn apple_layouts() -> Vec<(String, Vec<(char, char)>)> {
+        let src = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../vendor/gpui-pre-macos/src/keyboard.rs"));
+        let mut out: Vec<(String, Vec<(char, char)>)> = Vec::new();
+        for line in src.lines() {
+            if let Some(start) = line.find("\"com.apple.keylayout.") {
+                let id = &line[start + 1..];
+                out.push((id[..id.find('"').unwrap()].to_string(), Vec::new()));
+            }
+            let Some((_, pairs)) = out.last_mut() else { continue };
+            // ('[', 'ö'), ('\\', '#'), ('\'', '´') …
+            let chars: Vec<char> = line.chars().collect();
+            let lit = |i: usize| -> Option<(char, usize)> {
+                if chars.get(i) != Some(&'\'') {
+                    return None;
+                }
+                match chars.get(i + 1)? {
+                    '\\' => Some((*chars.get(i + 2)?, i + 4)),
+                    c => Some((*c, i + 3)),
+                }
+            };
+            let mut i = 0;
+            while i < chars.len() {
+                let pair = (chars[i] == '(').then(|| lit(i + 1)).flatten().filter(|(_, j)| chars.get(*j) == Some(&',')).and_then(|(from, j)| Some((from, lit(j + 2)?)));
+                match pair {
+                    Some((from, (to, k))) => {
+                        pairs.push((from, to));
+                        i = k;
+                    }
+                    None => i += 1,
+                }
+            }
+        }
+        out
+    }
+
+    #[cfg(target_os = "macos")]
+    struct Layout(std::collections::HashMap<char, char>);
+
+    #[cfg(target_os = "macos")]
+    impl gpui_kit::PlatformKeyboardMapper for Layout {
+        fn map_key_equivalent(&self, mut keystroke: gpui_kit::Keystroke, use_key_equivalents: bool) -> gpui_kit::KeybindingKeystroke {
+            let mut key = keystroke.key.chars();
+            if let (true, Some(c), None) = (use_key_equivalents, key.next(), key.next()) {
+                if let Some(to) = self.0.get(&c) {
+                    keystroke.key = to.to_string();
+                }
+            }
+            gpui_kit::KeybindingKeystroke::from_keystroke(keystroke)
+        }
+
+        fn get_key_equivalents(&self) -> Option<&std::collections::HashMap<char, char, rustc_hash::FxBuildHasher>> {
+            None
+        }
+    }
+
+    /// (keystrokes, context) → action, for the default bindings as `layout` lays them out.
+    #[cfg(target_os = "macos")]
+    fn bound(layout: &Layout) -> Vec<(String, String, &'static str)> {
+        super::default_bindings(&[], layout)
+            .iter()
+            .map(|b| {
+                let keys = b.keystrokes().iter().map(|k| format!("{:?} {}", k.modifiers(), k.key())).collect::<Vec<_>>().join(" ");
+                (keys, format!("{:?}", b.predicate()), b.action().name())
+            })
+            .collect()
+    }
+
+    /// dsky-n4o: on a German keyboard [ ] and / need ⌥, so macOS moves ⌘[ to ⌘Ö, ⌘] to ⌘Ä and ⌘/
+    /// to ⌘ß; the default bindings move with them.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn shortcuts_move_with_a_german_keyboard() {
+        let layouts = apple_layouts();
+        let (_, german) = layouts.iter().find(|(id, _)| id == "com.apple.keylayout.German").expect("GPUI lists German");
+        let bound = bound(&Layout(german.iter().copied().collect()));
+        let key_of = |action: &str| bound.iter().filter(|(_, _, a)| *a == action).map(|(k, _, _)| k.clone()).collect::<Vec<_>>();
+        for (action, key) in [("app::PreviousFile", "ö"), ("app::NextFile", "ä"), ("page::GhostToggle", "ß")] {
+            let keys = key_of(action);
+            assert!(!keys.is_empty(), "{action} has a default binding");
+            assert!(keys.iter().all(|k| k.ends_with(&format!(" {key}"))), "{action} moves to {key}: {keys:?}");
+        }
+    }
+
+    /// Every layout GPUI knows Apple's moves for: no two default bindings land on the same keys in
+    /// the same context with different actions.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn no_layout_puts_two_shortcuts_on_one_key() {
+        let layouts = apple_layouts();
+        assert!(layouts.len() > 40, "read the layout tables: {}", layouts.len());
+        let us = Layout(Default::default());
+        let mut checked = vec![("US".to_string(), bound(&us))];
+        checked.extend(layouts.iter().map(|(id, pairs)| (id.clone(), bound(&Layout(pairs.iter().copied().collect())))));
+        for (id, bound) in &checked {
+            for (i, (keys, ctx, action)) in bound.iter().enumerate() {
+                if let Some((_, _, other)) = bound[..i].iter().find(|(k, c, a)| k == keys && c == ctx && a != action) {
+                    panic!("{id}: {keys} in {ctx} is both {other} and {action}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn comments_and_trailing_commas() {

@@ -692,6 +692,12 @@ fn main() {
             eprintln!("dostoevsky: {e}");
         }
         watch_keymap(cx);
+        // Switching the keyboard layout moves the default shortcuts with it (keymap::layout_mapper).
+        cx.on_keyboard_layout_change(|cx| {
+            keymap::apply(cx);
+            refresh_menus(cx);
+        })
+        .detach();
         register_actions(cx);
         refresh_menus(cx);
         // Files Finder opened the app with arrive before launch finishes.
