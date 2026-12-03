@@ -155,10 +155,22 @@ pub fn home() -> Option<std::path::PathBuf> {
 /// `None` when cancelled. Under the sandbox the folder chosen becomes writable.
 #[cfg(all(target_os = "macos", not(test)))]
 pub fn ask_for_folder(dir: &std::path::Path, message: &str, button: &str, _: &mut gpui_kit::App) -> smol::channel::Receiver<Option<std::path::PathBuf>> {
+    open_panel(objc2_foundation::NSURL::from_directory_path(dir), false, message, button)
+}
+
+/// A file or folder the sandbox can't reach, selected in its folder (a folder shows what it
+/// holds, and Allow with nothing selected chooses it); a folder above it may be chosen too.
+#[cfg(all(target_os = "macos", not(test)))]
+pub fn ask_for_item(item: &std::path::Path, message: &str, button: &str, _: &mut gpui_kit::App) -> smol::channel::Receiver<Option<std::path::PathBuf>> {
+    open_panel(objc2_foundation::NSURL::from_file_path(item), true, message, button)
+}
+
+#[cfg(all(target_os = "macos", not(test)))]
+fn open_panel(at: Option<objc2::rc::Retained<objc2_foundation::NSURL>>, files: bool, message: &str, button: &str) -> smol::channel::Receiver<Option<std::path::PathBuf>> {
     use block2::RcBlock;
     use objc2::MainThreadMarker;
     use objc2_app_kit::{NSModalResponse, NSModalResponseOK, NSOpenPanel};
-    use objc2_foundation::{NSString, NSURL};
+    use objc2_foundation::NSString;
 
     let (tx, rx) = smol::channel::bounded(1);
     // GPUI calls in on the main thread.
@@ -168,10 +180,10 @@ pub fn ask_for_folder(dir: &std::path::Path, message: &str, button: &str, _: &mu
     };
     let panel = NSOpenPanel::openPanel(mtm);
     panel.setCanChooseDirectories(true);
-    panel.setCanChooseFiles(false);
+    panel.setCanChooseFiles(files);
     panel.setAllowsMultipleSelection(false);
-    panel.setCanCreateDirectories(true);
-    panel.setDirectoryURL(NSURL::from_directory_path(dir).as_deref());
+    panel.setCanCreateDirectories(!files);
+    panel.setDirectoryURL(at.as_deref());
     panel.setMessage(Some(&NSString::from_str(message)));
     panel.setPrompt(Some(&NSString::from_str(button)));
     let handler = RcBlock::new({
@@ -187,8 +199,19 @@ pub fn ask_for_folder(dir: &std::path::Path, message: &str, button: &str, _: &mu
 
 #[cfg(all(not(target_os = "macos"), not(test)))]
 pub fn ask_for_folder(_: &std::path::Path, _: &str, button: &str, cx: &mut gpui_kit::App) -> smol::channel::Receiver<Option<std::path::PathBuf>> {
+    prompt_for_one(false, button, cx)
+}
+
+/// Off the Mac nothing is sandboxed, so this never asks; it's here for the one code path.
+#[cfg(all(not(target_os = "macos"), not(test)))]
+pub fn ask_for_item(_: &std::path::Path, _: &str, button: &str, cx: &mut gpui_kit::App) -> smol::channel::Receiver<Option<std::path::PathBuf>> {
+    prompt_for_one(true, button, cx)
+}
+
+#[cfg(all(not(target_os = "macos"), not(test)))]
+fn prompt_for_one(files: bool, button: &str, cx: &mut gpui_kit::App) -> smol::channel::Receiver<Option<std::path::PathBuf>> {
     let (tx, rx) = smol::channel::bounded(1);
-    let paths = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some(button.to_string().into()) });
+    let paths = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files, directories: true, multiple: false, prompt: Some(button.to_string().into()) });
     cx.background_executor()
         .spawn(async move {
             let chosen = paths.await.ok().and_then(|r| r.ok()).flatten().and_then(|p| p.into_iter().next());
@@ -200,10 +223,12 @@ pub fn ask_for_folder(_: &std::path::Path, _: &str, button: &str, cx: &mut gpui_
 
 #[cfg(test)]
 thread_local! {
-    /// Each folder panel's starting folder.
+    /// Each open panel's starting place: a folder, or the item it asks for.
     pub static FOLDER_PANELS: std::cell::RefCell<Vec<std::path::PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
     /// The next folder panel's answer; `None` is cancelled.
     pub static FOLDER_ANSWER: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
+    /// What the system does as the next item panel answers: a test unlocks what was chosen.
+    pub static ON_ANSWER: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
 }
 
 #[cfg(test)]
@@ -211,6 +236,15 @@ pub fn ask_for_folder(dir: &std::path::Path, _: &str, _: &str, _: &mut gpui_kit:
     FOLDER_PANELS.with(|p| p.borrow_mut().push(dir.to_path_buf()));
     let (tx, rx) = smol::channel::bounded(1);
     let _ = tx.try_send(FOLDER_ANSWER.with(|a| a.borrow_mut().take()));
+    rx
+}
+
+#[cfg(test)]
+pub fn ask_for_item(item: &std::path::Path, message: &str, button: &str, cx: &mut gpui_kit::App) -> smol::channel::Receiver<Option<std::path::PathBuf>> {
+    let rx = ask_for_folder(item, message, button, cx);
+    if let Some(grant) = ON_ANSWER.with(|g| g.borrow_mut().take()) {
+        grant();
+    }
     rx
 }
 

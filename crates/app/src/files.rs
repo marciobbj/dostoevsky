@@ -300,8 +300,18 @@ fn recent_stored() -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
+/// Under the sandbox an item the app hasn't been given stays: picking it asks (access.rs).
 pub fn recent() -> Vec<PathBuf> {
-    recent_stored().into_iter().filter(|p| p.exists()).collect()
+    recent_stored().into_iter().filter(|p| p.exists() || crate::access::out_of_reach(p)).collect()
+}
+
+/// A folder the sandbox hasn't been given can't be looked at: one with a project's memory or
+/// no extension is taken for a folder.
+pub fn is_folder(p: &Path) -> bool {
+    match fs::metadata(p) {
+        Ok(m) => m.is_dir(),
+        Err(_) => project_memory_path(p).is_some_and(|m| m.exists()) || p.extension().is_none(),
+    }
 }
 
 /// The last document or project and crash journals' files; bookmarks are resolved first.

@@ -492,3 +492,85 @@ fn file_13_print_without_the_sheet() {
     ui.settle();
     assert_eq!(ui.sheet(), None);
 }
+
+/// Locks `dir` the way the App Store build's sandbox does a folder it hasn't been given.
+#[cfg(unix)]
+fn lock(dir: &std::path::Path, locked: bool) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(if locked { 0o000 } else { 0o755 })).unwrap();
+}
+
+fn panels() -> Vec<std::path::PathBuf> {
+    crate::platform::FOLDER_PANELS.with(|p| p.borrow().clone())
+}
+
+/// dsky-ow16.1: moved over from the .dmg build, recent items stay listed and ask once picked.
+#[test]
+#[cfg(unix)]
+#[cfg_attr(not(target_os = "macos"), ignore = "the sandbox is the Mac App Store's")]
+fn recent_items_the_sandbox_cant_reach_stay_and_ask_when_picked() {
+    let dir = TempDir::new("recent-access");
+    let letters = dir.0.join("Letters");
+    std::fs::create_dir_all(letters.join("Netochka")).unwrap();
+    let letter = letters.join("letter to M.md");
+    std::fs::write(&letter, DOC).unwrap();
+    let (gone, book) = (letters.join("gone.md"), letters.join("Netochka"));
+    crate::files::add_recent(&book);
+    crate::files::add_recent(&letter);
+    std::fs::write(&gone, "").unwrap();
+    crate::files::add_recent(&gone);
+    std::fs::remove_file(&gone).unwrap();
+    let mut ui = Ui::open(DOC);
+
+    lock(&letters, true);
+    assert!(crate::files::recent().is_empty(), "not sandboxed: out of reach is gone");
+    crate::bookmarks::PRETEND_SANDBOX.set(true);
+    assert_eq!(crate::files::recent(), [gone.clone(), letter.clone(), book.clone()], "nothing is dropped");
+    assert!(crate::files::is_folder(&book) && !crate::files::is_folder(&letter));
+
+    ui.with_app(|cx| crate::open_path(letter.clone(), cx));
+    assert_eq!(panels(), std::slice::from_ref(&letter), "the panel points at the item");
+    assert_eq!(ui.window_count(), 1, "cancelled: nothing opens");
+    ui.with_app(|cx| crate::open_path(letter.clone(), cx));
+    assert_eq!(panels().len(), 2, "picked again, it asks again");
+
+    // The writer allows the folder above: the place is kept and the item opens.
+    crate::platform::FOLDER_ANSWER.with(|a| *a.borrow_mut() = Some(letters.clone()));
+    let unlock = letters.clone();
+    crate::platform::ON_ANSWER.with(|g| *g.borrow_mut() = Some(Box::new(move || lock(&unlock, false))));
+    ui.with_app(|cx| crate::open_path(gone.clone(), cx));
+    assert_eq!(crate::bookmarks::last_place(), Some(letters.clone()));
+    assert_eq!(ui.window_count(), 1, "the item turned out gone");
+    assert_eq!(crate::files::recent(), [letter.clone(), book.clone()], "and left the list");
+
+    ui.with_app(|cx| crate::open_path(letter.clone(), cx));
+    crate::bookmarks::PRETEND_SANDBOX.set(false);
+    assert_eq!(panels().len(), 3, "reachable now: no panel");
+    assert_eq!(ui.documents()[1].1.as_deref(), Some(letter.as_path()));
+}
+
+/// dsky-ow16.1: the first launch shows the last item waiting, with nothing to type into.
+#[test]
+#[cfg(unix)]
+#[cfg_attr(not(target_os = "macos"), ignore = "the sandbox is the Mac App Store's")]
+fn the_last_item_waits_for_allow_at_launch() {
+    let dir = TempDir::new("recent-waiting");
+    let letters = dir.0.join("Letters");
+    std::fs::create_dir_all(&letters).unwrap();
+    let letter = letters.join("letter to M.md");
+    std::fs::write(&letter, DOC).unwrap();
+    let mut ui = Ui::open("");
+    ui.update_window(|ws, window, cx| ws.wait_for(letter.clone(), window, cx));
+    assert!(ui.has_element("waiting-allow"));
+    ui.type_text("abc");
+    assert_eq!(ui.text(), "", "nothing to type into");
+
+    lock(&letters, true);
+    crate::bookmarks::PRETEND_SANDBOX.set(true);
+    ui.click_id("waiting-allow");
+    ui.keys("enter");
+    crate::bookmarks::PRETEND_SANDBOX.set(false);
+    lock(&letters, false);
+    assert_eq!(panels(), [letter.clone(), letter.clone()], "Allow… and Return ask");
+    assert!(ui.has_element("waiting-allow"), "cancelled: it still waits");
+}

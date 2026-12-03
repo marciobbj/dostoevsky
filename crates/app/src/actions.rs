@@ -616,7 +616,7 @@ pub fn menus(recent: &[std::path::PathBuf], prefs: &Prefs, project: Option<crate
             .map(|p| {
                 let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 MenuItem::action(
-                    if p.is_dir() { format!("{name}/") } else { name },
+                    if crate::files::is_folder(p) { format!("{name}/") } else { name },
                     crate::OpenPath { path: p.to_string_lossy().into_owned() },
                 )
             })

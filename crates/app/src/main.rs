@@ -4,6 +4,7 @@
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
 mod about;
+mod access;
 mod actions;
 mod ai_prefs;
 mod assist;
@@ -351,6 +352,7 @@ pub fn open_path(path: PathBuf, cx: &mut App) {
             files::add_recent(&path);
             refresh_menus(cx);
         }
+        Err(e) if access::denied(&e) => access::ask(path, cx),
         Err(e) => {
             eprintln!("dostoevsky: could not open {}: {e}", path.display());
         }
@@ -600,7 +602,11 @@ fn restore_recoveries(cx: &mut App) -> usize {
 
 fn open_last_or_blank(cx: &mut App) {
     if let Some(p) = files::recent().into_iter().next() {
-        open_path(p, cx);
+        if access::out_of_reach(&p) {
+            access::open_waiting(p, cx);
+        } else {
+            open_path(p, cx);
+        }
     }
     if workspaces(cx).is_empty() {
         if welcome::due(cx) {
@@ -614,7 +620,7 @@ fn open_last_or_blank(cx: &mut App) {
 fn open_most_recent(cx: &mut App) {
     let mut open: Vec<PathBuf> = workspaces(cx).iter().filter_map(|(_, ws)| ws.read(cx).model.read(cx).path.clone()).collect();
     open.extend(workspaces(cx).iter().filter_map(|(_, ws)| ws.read(cx).project_root().map(Path::to_path_buf)));
-    if let Some(p) = files::recent().into_iter().find(|p| p.exists() && !open.contains(p)) {
+    if let Some(p) = files::recent().into_iter().find(|p| !open.contains(p)) {
         open_path(p, cx);
     }
 }

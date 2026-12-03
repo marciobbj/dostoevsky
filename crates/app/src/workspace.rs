@@ -85,6 +85,8 @@ pub struct Workspace {
     pub(crate) mode_pulse: Option<(Instant, usize)>,
     /// For code that has only the workspace (AI consent).
     pub(crate) window: AnyWindowHandle,
+    /// The App Store build's first launch: the last item, until the writer allows it.
+    pub(crate) waiting: Option<crate::access::Waiting>,
     _tasks: Vec<Task<()>>,
     pub(crate) _subs: Vec<Subscription>,
 }
@@ -189,6 +191,7 @@ impl Workspace {
             lab: crate::lab::Lab::new(cx),
             mode_pulse: None,
             window: window.window_handle(),
+            waiting: None,
             _tasks: Vec::new(),
             _subs: subs,
         };
@@ -359,7 +362,7 @@ impl Workspace {
 
     pub(crate) fn update_title(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let m = self.model.read(cx);
-        window.set_window_title(&window_title(m));
+        window.set_window_title(&self.waiting.as_ref().map_or_else(|| window_title(m), |w| w.name()));
         window.set_window_edited(m.dirty());
         window.set_document_path(m.path.as_deref());
     }
@@ -1753,9 +1756,10 @@ impl Render for Workspace {
         let edges = HeaderEdges::of(window);
         let header_left = edges.left;
         let title_room = title_room(window_w, edges);
-        let (folder, title) = match self.project_name() {
-            Some(name) => header_path(&name, m, title_room),
-            None => (None, header_title(m, title_room)),
+        let (folder, title) = match (self.project_name(), &self.waiting) {
+            (_, Some(w)) => (None, w.name()),
+            (Some(name), None) => header_path(&name, m, title_room),
+            (None, None) => (None, header_title(m, title_room)),
         };
         // "— Edited" gave way: a dot says it instead.
         let dot = dirty && title != window_title(m);
@@ -1798,6 +1802,10 @@ impl Render for Workspace {
         let glass = theme::glass();
         let left = self.side_room(Side::Left, cx);
         let right = self.side_room(Side::Right, cx);
+        let page = match &self.waiting {
+            Some(w) => crate::access::render(w),
+            None => self.page.clone().into_any_element(),
+        };
         let (left_in, right_in) = self.slides.step(left > 0., right > 0., Prefs::get(cx).motion());
         if left_in < 1. || right_in < 1. {
             window.request_animation_frame();
@@ -1998,11 +2006,11 @@ impl Render for Workspace {
                                     .bottom(px(-GLASS_BOTTOM))
                                     .left_0()
                                     .right_0()
-                                    .child(self.page.clone()),
+                                    .child(page),
                             )
                             .into_any_element()
                     } else {
-                        self.page.clone().into_any_element()
+                        page
                     })
                     // The page fades out under the header and the bottom chrome: solid behind
                     // the header, which has no border, then gone a little below it.

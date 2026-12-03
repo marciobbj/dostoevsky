@@ -42,7 +42,7 @@ pub fn recent_entries(skip: &[&Path]) -> Vec<Recent> {
         .filter(|p| !skip.contains(&real(p)))
         .take(RECENT_SHOWN)
         .map(|p| {
-            let kind = if p.is_dir() {
+            let kind = if crate::files::is_folder(&p) {
                 crate::project::read_settings(&p).map_or(tr!("folder"), |s| match s.kind {
                     crate::project::Kind::Book => tr!("book"),
                     crate::project::Kind::Journal => tr!("journal"),
