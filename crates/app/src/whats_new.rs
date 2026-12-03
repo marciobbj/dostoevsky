@@ -4,11 +4,11 @@
 //! nothing to say. Help → What's New in 1.2 shows it again. `Prefs::last_seen_version`
 //! remembers the newest version the writer has run.
 //!
-//! A release's lines are written with the release (docs/RELEASE.md): a note per version that
-//! has something to say, three to five lines, each through `tr!` and in every catalog.
+//! A version's lines are files, one per UI language: `assets/whats-new/<version>/<lang>.md`
+//! (the README there has the format), written with the release (docs/RELEASE.md).
 
 use gpui_kit::App;
-use l10n::tr;
+use l10n::{tr, Lang};
 
 use crate::prefs::Prefs;
 use crate::updates::newer;
@@ -35,7 +35,7 @@ impl Only {
 
 pub struct Note {
     pub version: &'static str,
-    lines: fn() -> Vec<(Only, String)>,
+    source: fn(Lang) -> &'static str,
 }
 
 impl std::fmt::Debug for Note {
@@ -47,7 +47,12 @@ impl std::fmt::Debug for Note {
 impl Note {
     /// This system's lines, in the UI language.
     pub fn lines(&self) -> Vec<String> {
-        (self.lines)().into_iter().filter(|(only, _)| only.here()).map(|(_, l)| l).collect()
+        self.lines_in(l10n::current()).into_iter().filter(|(only, _)| only.here()).map(|(_, l)| l).collect()
+    }
+
+    /// Every line of a language's file, with the systems it's for.
+    fn lines_in(&self, lang: Lang) -> Vec<(Only, String)> {
+        parse((self.source)(lang))
     }
 
     /// "1.2" for 1.2.0, "1.2.1" for a patch's own note.
@@ -64,15 +69,43 @@ impl Note {
     }
 }
 
-/// Oldest first.
-pub static NOTES: &[Note] = &[Note { version: "1.2.0", lines: lines_1_2 }];
+/// A version's folder in `assets/whats-new`, a file per language, compiled in.
+macro_rules! note {
+    ($version:literal) => {
+        Note {
+            version: $version,
+            source: |lang| match lang {
+                Lang::En => include_str!(concat!("../assets/whats-new/", $version, "/en.md")),
+                Lang::De => include_str!(concat!("../assets/whats-new/", $version, "/de.md")),
+                Lang::Es => include_str!(concat!("../assets/whats-new/", $version, "/es.md")),
+                Lang::Fr => include_str!(concat!("../assets/whats-new/", $version, "/fr.md")),
+                Lang::It => include_str!(concat!("../assets/whats-new/", $version, "/it.md")),
+                Lang::PtBr => include_str!(concat!("../assets/whats-new/", $version, "/pt-BR.md")),
+                Lang::Ru => include_str!(concat!("../assets/whats-new/", $version, "/ru.md")),
+            },
+        }
+    };
+}
 
-fn lines_1_2() -> Vec<(Only, String)> {
-    vec![
-        (Only::Mac, tr!("On German, French and other keyboards, shortcuts sit where macOS's own menus put them.").to_string()),
-        (Only::All, tr!("Right-click a recent file or folder to remove it from the list. It stays where it is on disk.").to_string()),
-        (Only::All, tr!("After an update, a note like this one says what's new. The Help menu shows it again.").to_string()),
-    ]
+/// Oldest first.
+pub static NOTES: &[Note] = &[note!("1.2.0")];
+
+/// `- ` starts a line, `[mac]` or `[windows]` after it keeps the line to that system; anything
+/// else in the file is ignored.
+fn parse(src: &str) -> Vec<(Only, String)> {
+    src.lines()
+        .filter_map(|l| l.trim_end().strip_prefix("- "))
+        .map(|l| {
+            if let Some(rest) = l.strip_prefix("[mac] ") {
+                (Only::Mac, rest.trim().to_string())
+            } else if let Some(rest) = l.strip_prefix("[windows] ") {
+                (Only::Windows, rest.trim().to_string())
+            } else {
+                (Only::All, l.trim().to_string())
+            }
+        })
+        .filter(|(_, l)| !l.is_empty())
+        .collect()
 }
 
 pub const OURS: &str = env!("CARGO_PKG_VERSION");
@@ -177,17 +210,18 @@ pub fn show(note: &'static Note, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use super::{current_in, due_in, Note, Only, NOTES};
+    use super::{current_in, due_in, parse, Note, Only, NOTES};
+    use l10n::Lang;
 
-    fn two() -> Vec<(Only, String)> {
-        vec![(Only::All, "One.".into()), (Only::All, "Two.".into())]
+    fn two(_: Lang) -> &'static str {
+        "- One.\n- Two.\n"
     }
 
-    fn mac_only() -> Vec<(Only, String)> {
-        vec![(Only::Mac, "Mac.".into())]
+    fn mac_only(_: Lang) -> &'static str {
+        "- [mac] Mac.\n"
     }
 
-    static SOME: &[Note] = &[Note { version: "1.2.0", lines: two }, Note { version: "1.3.0", lines: two }, Note { version: "1.4.1", lines: two }];
+    static SOME: &[Note] = &[Note { version: "1.2.0", source: two }, Note { version: "1.3.0", source: two }, Note { version: "1.4.1", source: two }];
 
     fn due(seen: Option<&str>, ours: &str) -> Option<&'static str> {
         due_in(SOME, seen, ours, false).map(|n| n.version)
@@ -223,7 +257,7 @@ mod tests {
 
     #[test]
     fn a_note_with_no_lines_here_is_no_note() {
-        static MAC: &[Note] = &[Note { version: "1.2.0", lines: mac_only }];
+        static MAC: &[Note] = &[Note { version: "1.2.0", source: mac_only }];
         assert_eq!(due_in(MAC, Some("1.1.0"), "1.2.0", false).is_some(), cfg!(target_os = "macos"));
         assert_eq!(current_in(MAC, "1.2.0").is_some(), cfg!(target_os = "macos"));
     }
@@ -234,18 +268,32 @@ mod tests {
         assert_eq!(SOME[2].menu_label(), "What's New in 1.4.1");
     }
 
-    /// Two to five lines, short enough for the card, in order of version.
+    #[test]
+    fn the_file_format() {
+        let src = "<!-- a comment -->\n- [mac] Keys.\n- [windows] Explorer.\n- Both.  \n-not a line\n- \n\nNotes.\n";
+        assert_eq!(parse(src), [(Only::Mac, "Keys.".into()), (Only::Windows, "Explorer.".into()), (Only::All, "Both.".into())]);
+    }
+
+    /// Two to five lines, short enough for the card, the same lines for the same systems in every
+    /// language, and the notes in order of version.
     #[test]
     fn the_notes_themselves() {
         for w in NOTES.windows(2) {
             assert!(super::newer(w[1].version, w[0].version), "{:?} after {:?}", w[1], w[0]);
         }
         for n in NOTES {
-            let all = (n.lines)();
-            assert!((2..=5).contains(&all.len()), "{n:?}: {} lines", all.len());
-            for (_, l) in all {
-                assert!(l.chars().count() <= 110, "{n:?}: too long for the card: {l}");
-                assert!(l.ends_with('.'), "{n:?}: a sentence: {l}");
+            let en = n.lines_in(Lang::En);
+            assert!((2..=5).contains(&en.len()), "{n:?}: {} lines", en.len());
+            let systems = |lines: &[(Only, String)]| lines.iter().map(|(o, _)| *o).collect::<Vec<_>>();
+            for lang in Lang::ALL {
+                let lines = n.lines_in(lang);
+                assert_eq!(systems(&lines), systems(&en), "{n:?} {lang:?}: the same lines as English, with the same [mac] and [windows]");
+                let most = if lang == Lang::En { 110 } else { 150 };
+                for (_, l) in &lines {
+                    assert!(l.chars().count() <= most, "{n:?} {lang:?}: too long for the card: {l}");
+                    assert!(l.ends_with('.'), "{n:?} {lang:?}: a sentence: {l}");
+                    assert!(lang == Lang::En || !en.iter().any(|(_, e)| e == l), "{n:?} {lang:?}: not translated: {l}");
+                }
             }
         }
     }

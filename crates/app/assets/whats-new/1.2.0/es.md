@@ -1,0 +1,3 @@
+- [mac] En teclados alemanes, franceses y otros, las funciones rápidas están donde las ponen los propios menús de macOS.
+- Con un clic derecho, un archivo o una carpeta reciente sale de la lista. En el disco sigue donde estaba.
+- Tras una actualización, una nota como esta cuenta las novedades. El menú Ayuda vuelve a mostrarla.

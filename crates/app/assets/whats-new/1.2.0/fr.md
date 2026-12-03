@@ -1,0 +1,3 @@
+- [mac] Sur les claviers allemand, français et autres, les raccourcis sont là où les menus de macOS les placent.
+- Un clic droit retire un fichier ou un dossier récent de la liste. Il reste où il est sur le disque.
+- Après une mise à jour, une note comme celle-ci dit ce qui est nouveau. Le menu Aide l’affiche à nouveau.

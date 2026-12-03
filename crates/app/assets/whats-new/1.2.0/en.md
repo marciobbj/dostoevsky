@@ -1,0 +1,3 @@
+- [mac] On German, French and other keyboards, shortcuts sit where macOS's own menus put them.
+- Right-click a recent file or folder to remove it from the list. It stays where it is on disk.
+- After an update, a note like this one says what's new. The Help menu shows it again.

@@ -1,0 +1,3 @@
+- [mac] Em teclados alemães, franceses e outros, os atalhos ficam onde os próprios menus do macOS os colocam.
+- Com um clique direito, um arquivo ou pasta recente sai da lista. No disco, ele continua onde está.
+- Depois de uma atualização, uma nota como esta conta o que há de novo. O menu Ajuda a mostra de novo.

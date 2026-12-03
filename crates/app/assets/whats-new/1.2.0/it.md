@@ -1,0 +1,3 @@
+- [mac] Sulle tastiere tedesche, francesi e altre, le abbreviazioni stanno dove le mettono i menu di macOS.
+- Con un clic destro un file o una cartella recente esce dall’elenco. Sul disco resta dov’è.
+- Dopo un aggiornamento, una nota come questa dice cosa c’è di nuovo. Il menu Aiuto la mostra di nuovo.

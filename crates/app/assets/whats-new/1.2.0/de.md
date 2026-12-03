@@ -1,0 +1,3 @@
+- [mac] Auf deutschen, französischen und anderen Tastaturen liegen die Kurzbefehle dort, wo die Menüs von macOS sie hinlegen.
+- Mit einem Rechtsklick entfernst du eine zuletzt geöffnete Datei oder einen Ordner aus der Liste. Auf der Festplatte bleibt alles, wo es ist.
+- Nach einem Update sagt eine Notiz wie diese, was neu ist. Das Menü „Hilfe“ zeigt sie noch einmal.

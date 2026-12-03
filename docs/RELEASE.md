@@ -22,8 +22,9 @@ signature by the release key (below), so a version goes out once its release has
 all: App Review 2.4.5 forbids an app from updating itself or sending people elsewhere for new
 versions. Its build fails if the update URL turns up in the binary.
 
-1. **Version and commit.** Check the version's note in `crates/app/src/whats_new.rs` (`NOTES`):
-   two to five short lines on what a writer will notice, each through `tr!` and in every catalog.
+1. **Version and commit.** Check the version's note in `crates/app/assets/whats-new/X.Y.Z/`
+   (its README has the format; the folder is listed in `NOTES` in `whats_new.rs`): two to five short
+   lines on what a writer will notice, one file per UI language.
    The first window shows it once after the update, and Help → What's New shows it again. A patch
    with nothing to say gets no note and shows none. To see it before the release, run a scripted
    build with `DOSTOEVSKY_VERSION=X.Y.Z DOSTOEVSKY_WHATS_NEW=1` and `last_seen_version` set to an

@@ -1304,8 +1304,5 @@
   "this project only": "solo este proyecto",
   "“{project}” has its own theme, {theme}.": "«{project}» tiene su propio tema: {theme}.",
   "What's new in {version}": "Novedades de la versión {version}",
-  "What's New in {version}": "Novedades de la versión {version}",
-  "On German, French and other keyboards, shortcuts sit where macOS's own menus put them.": "En teclados alemanes, franceses y otros, las funciones rápidas están donde las ponen los propios menús de macOS.",
-  "Right-click a recent file or folder to remove it from the list. It stays where it is on disk.": "Con un clic derecho, un archivo o una carpeta reciente sale de la lista. En el disco sigue donde estaba.",
-  "After an update, a note like this one says what's new. The Help menu shows it again.": "Tras una actualización, una nota como esta cuenta las novedades. El menú Ayuda vuelve a mostrarla."
+  "What's New in {version}": "Novedades de la versión {version}"
 }

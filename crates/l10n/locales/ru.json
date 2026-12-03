@@ -1390,8 +1390,5 @@
   "this project only": "только для этого проекта",
   "“{project}” has its own theme, {theme}.": "У «{project}» своя тема: {theme}.",
   "What's new in {version}": "Что нового в {version}",
-  "What's New in {version}": "Что нового в {version}",
-  "On German, French and other keyboards, shortcuts sit where macOS's own menus put them.": "На немецкой, французской и других раскладках сочетания клавиш стоят там же, где их ставят меню самой macOS.",
-  "Right-click a recent file or folder to remove it from the list. It stays where it is on disk.": "Недавний файл или папку можно убрать из списка правым щелчком. На диске они останутся.",
-  "After an update, a note like this one says what's new. The Help menu shows it again.": "После обновления такая заметка расскажет, что нового. В меню «Справка» её можно открыть снова."
+  "What's New in {version}": "Что нового в {version}"
 }
