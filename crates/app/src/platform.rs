@@ -526,6 +526,47 @@ pub fn close_colour_panel() {
     TEST_COLOUR_PANEL.with(|p| p.set(None));
 }
 
+/// Whether the system is light. `app` is what GPUI reports for the app: the system's while
+/// Appearance is Match macOS, but the forced one otherwise, so on the Mac a project that matches
+/// macOS in an app pinned to dark or light asks the system's own setting (dsky-ade6).
+pub fn system_is_light(appearance: crate::prefs::Appearance, app: gpui_kit::WindowAppearance) -> bool {
+    let reported = matches!(app, gpui_kit::WindowAppearance::Light | gpui_kit::WindowAppearance::VibrantLight);
+    #[cfg(all(target_os = "macos", not(test)))]
+    if appearance != crate::prefs::Appearance::System {
+        return macos_is_light();
+    }
+    let _ = appearance;
+    reported
+}
+
+/// macOS's Appearance setting, whatever the app forced: `AppleInterfaceStyle` is "Dark" in dark
+/// mode (also while Auto has it dark) and missing in light.
+#[cfg(all(target_os = "macos", not(test)))]
+pub fn macos_is_light() -> bool {
+    use objc2_foundation::{NSString, NSUserDefaults};
+    let style = NSUserDefaults::standardUserDefaults().stringForKey(&NSString::from_str("AppleInterfaceStyle"));
+    !style.is_some_and(|s| s.to_string().eq_ignore_ascii_case("dark"))
+}
+
+/// The window's own appearance for AppKit (its blur, its sheets): `None` follows the app's.
+#[cfg(all(target_os = "macos", not(test)))]
+pub fn set_native_appearance(window: &gpui_kit::Window, light: Option<bool>) {
+    use objc2_app_kit::{NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSView};
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    let Ok(handle) = HasWindowHandle::window_handle(window) else { return };
+    let RawWindowHandle::AppKit(h) = handle.as_raw() else { return };
+    // SAFETY: AppKit handles carry the window's content view, alive while the window is.
+    let view: &NSView = unsafe { h.ns_view.cast::<NSView>().as_ref() };
+    let Some(w) = view.window() else { return };
+    // SAFETY: AppKit's own appearance names, static.
+    let appearance = light.and_then(|light| NSAppearance::appearanceNamed(unsafe { if light { NSAppearanceNameAqua } else { NSAppearanceNameDarkAqua } }));
+    w.setAppearance(appearance.as_deref());
+}
+
+#[cfg(not(all(target_os = "macos", not(test))))]
+pub fn set_native_appearance(_: &gpui_kit::Window, _: Option<bool>) {}
+
 #[cfg(test)]
 mod tests {
     use super::locale_languages;

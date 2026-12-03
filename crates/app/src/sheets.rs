@@ -53,8 +53,9 @@ pub(crate) fn set_prefs(cx: &mut App, f: impl FnOnce(&mut Prefs)) {
     f(&mut p);
     p.save();
     let old = Prefs::get(cx);
-    let menus_changed = (old.appearance, old.zen_writing, old.typewriter, old.private_mode, old.alignment, old.hyphenation, old.paragraphs, old.font_size, old.ai.enabled, &old.language, &old.theme, &old.panel_tabs)
-        != (p.appearance, p.zen_writing, p.typewriter, p.private_mode, p.alignment, p.hyphenation, p.paragraphs, p.font_size, p.ai.enabled, &p.language, &p.theme, &p.panel_tabs);
+    let menus_changed = (old.appearance, old.zen_writing, old.typewriter, old.private_mode, old.alignment, old.hyphenation, old.paragraphs, old.font_size, old.ai.enabled, &old.language, &old.panel_tabs)
+        != (p.appearance, p.zen_writing, p.typewriter, p.private_mode, p.alignment, p.hyphenation, p.paragraphs, p.font_size, p.ai.enabled, &p.language, &p.panel_tabs)
+        || (&old.theme, &old.editing_theme) != (&p.theme, &p.editing_theme);
     if old.language != p.language {
         // Tests switch only their own thread, so tests running beside them stay in English.
         if cfg!(test) {
@@ -231,7 +232,7 @@ fn language_picker(p: &Prefs, open: bool) -> impl IntoElement {
     div().relative().child(picker).children(list.map(|l| div().absolute().top_0().left_0().child(l)))
 }
 
-fn swatch(a: Appearance) -> AnyElement {
+pub(crate) fn swatch(a: Appearance) -> AnyElement {
     let (light, dark) = theme::resolved();
     let (bg, ink) = match a {
         Appearance::Dark => (dark.bg, dark.text),
@@ -422,6 +423,10 @@ pub(crate) fn row(label: impl Into<SharedString>, hint: Option<&'static str>, co
 
 impl Workspace {
     pub fn open_sheet(&mut self, sheet: Sheet, window: &mut Window, cx: &mut Context<Self>) {
+        // Preferences' Theme rows open on the mode the window is in (dsky-ade6).
+        if matches!(sheet, Sheet::Prefs { .. }) && !matches!(self.sheet, Some(Sheet::Prefs { .. })) {
+            self.theme_tab_editing = self.model.read(cx).layer;
+        }
         self.sheet = Some(sheet);
         window.focus(&self.sheet_focus, cx);
         cx.notify();
@@ -899,7 +904,9 @@ impl Workspace {
             .into_any_element(),
             row(tr!("Theme"), Some(tr!("light and dark together")), {
                 let note = crate::theme_ui::own_theme_note(self, cx);
-                crate::theme_ui::tiles(p, note, cx)
+                let editing = self.theme_tab_editing;
+                let tiles = crate::theme_ui::tiles(p, editing, note, cx);
+                crate::theme_ui::with_segment("theme-mode", editing, tiles, cx)
             })
             .into_any_element(),
             row(

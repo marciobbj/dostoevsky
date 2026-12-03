@@ -267,7 +267,7 @@ impl Workspace {
     /// The menus for this window: its project's and its mode's, folded under ≡ when collapsed.
     fn menu_snapshot(&self, collapsed: bool, cx: &App) -> Vec<OwnedMenu> {
         let menus: Vec<OwnedMenu> =
-            crate::actions::menus(&crate::files::recent(), crate::prefs::Prefs::get(cx), self.project_kind(), self.project_theme().as_deref(), self.model.read(cx).layer).into_iter().map(Menu::owned).collect();
+            crate::actions::menus(&crate::files::recent(), crate::prefs::Prefs::get(cx), self.project_kind(), &self.project_look(), self.model.read(cx).layer).into_iter().map(Menu::owned).collect();
         if collapsed {
             vec![OwnedMenu { name: "".into(), items: menus.into_iter().map(OwnedMenuItem::Submenu).collect(), disabled: false }]
         } else {

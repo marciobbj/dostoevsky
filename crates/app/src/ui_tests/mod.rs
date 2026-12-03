@@ -240,6 +240,8 @@ impl Ui {
     pub fn set_prefs(&mut self, f: impl FnOnce(&mut Prefs)) {
         let cuts = self.app.update(|cx| {
             f(cx.global_mut::<Prefs>());
+            // As the app's own set_prefs: the windows' looks read Preferences from here.
+            crate::theme::apply(cx);
             crate::prefs::publish(cx.global::<Prefs>())
         });
         if cuts {

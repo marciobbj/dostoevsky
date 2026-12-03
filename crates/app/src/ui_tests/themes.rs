@@ -204,7 +204,7 @@ fn deleting_a_theme_of_ones_own_restores_dostoevsky() {
 
 #[test]
 fn view_menu_offers_a_new_theme() {
-    let menus = crate::actions::menus(&[], &Prefs::default(), None, None, false);
+    let menus = crate::actions::menus(&[], &Prefs::default(), None, &crate::theme::Look::default(), false);
     let view = menus.into_iter().find(|m| m.name.as_ref() == "View").unwrap();
     let themes = view
         .items
@@ -223,4 +223,140 @@ fn view_menu_offers_a_new_theme() {
         })
         .collect();
     assert_eq!(names, ["Dostoevsky", "Petersburg", "Manuscript", "White Nights", "Aurora", "New Theme…"]);
+}
+
+fn dark_paper(id: &str) -> u32 {
+    theme::builtin(id).unwrap().dark.paper.0
+}
+
+/// dsky-ade6: Editing has a theme of its own, picked under the segment's Editing; Same as Writing
+/// until then, and the switch re-skins the window.
+#[test]
+fn editing_has_a_theme_of_its_own() {
+    let mut ui = Ui::open(DOC);
+    ui.set_prefs(|p| {
+        p.appearance = Appearance::Dark;
+        p.effects = crate::prefs::Effects::Off;
+    });
+    ui.keys("cmd-,");
+    assert_eq!(ui.element(("theme-mode", 0usize)).selected(), Some(true), "opens on the window's mode");
+    assert!(!ui.has_element("theme-same"), "writing has no Same as Writing");
+    ui.click_id(("theme-mode", 1usize));
+    assert_eq!(ui.element("theme-same").selected(), Some(true), "editing follows writing until chosen");
+    assert_eq!(ui.element("theme-dostoevsky").selected(), Some(false));
+
+    ui.click_id("theme-manuscript");
+    assert_eq!((prefs(&ui).theme.as_str(), prefs(&ui).editing_theme.as_deref()), ("dostoevsky", Some("manuscript")));
+    assert_eq!(theme::palette().bg, dark_paper("dostoevsky"), "a writing window keeps writing's");
+    assert_eq!(ui.element("theme-same").selected(), Some(false));
+
+    ui.keys("escape");
+    ui.action(crate::actions::EditingMode);
+    assert_eq!(theme::palette().bg, dark_paper("manuscript"), "editing re-skins the window");
+    ui.action(crate::actions::WritingMode);
+    assert_eq!(theme::palette().bg, dark_paper("dostoevsky"));
+
+    // Opened in editing, the segment shows Editing.
+    ui.action(crate::actions::EditingMode);
+    ui.keys("cmd-,");
+    assert_eq!(ui.element(("theme-mode", 1usize)).selected(), Some(true));
+    ui.click_id("theme-same");
+    assert_eq!(prefs(&ui).editing_theme, None);
+    assert_eq!(theme::palette().bg, dark_paper("dostoevsky"));
+}
+
+/// dsky-ade6: View → Theme sets the theme for the window's mode; in editing, Same as Writing first.
+#[test]
+fn view_theme_sets_the_modes_theme() {
+    let mut ui = Ui::open(DOC);
+    ui.set_prefs(|p| p.effects = crate::prefs::Effects::Off);
+    ui.action(crate::actions::SelectTheme { id: "aurora".into() });
+    assert_eq!((prefs(&ui).theme.as_str(), prefs(&ui).editing_theme.as_deref()), ("aurora", None));
+    ui.action(crate::actions::EditingMode);
+    ui.action(crate::actions::SelectTheme { id: "petersburg".into() });
+    assert_eq!((prefs(&ui).theme.as_str(), prefs(&ui).editing_theme.as_deref()), ("aurora", Some("petersburg")));
+    ui.action(crate::actions::SelectTheme { id: String::new() });
+    assert_eq!(prefs(&ui).editing_theme, None, "an empty id is Same as Writing");
+
+    let theme_items = |p: &Prefs, editing: bool| -> Vec<(String, bool)> {
+        crate::actions::menus(&[], p, None, &theme::Look::default(), editing)
+            .into_iter()
+            .flat_map(|m| m.items)
+            .find_map(|i| match i {
+                gpui_kit::MenuItem::Submenu(m) if m.name.as_ref() == "Theme" => Some(m.items),
+                _ => None,
+            })
+            .unwrap()
+            .into_iter()
+            .filter_map(|i| match i {
+                gpui_kit::MenuItem::Action { name, checked, .. } => Some((name.to_string(), checked)),
+                _ => None,
+            })
+            .collect()
+    };
+    let p = Prefs { theme: "aurora".into(), editing_theme: None, ..Prefs::default() };
+    assert_eq!(theme_items(&p, true)[0], ("Same as Writing (Aurora)".to_string(), true));
+    assert!(theme_items(&p, true)[1..].iter().all(|(_, on)| !on));
+    assert!(!theme_items(&p, false).iter().any(|(n, _)| n.starts_with("Same as")), "writing has none");
+    let p = Prefs { editing_theme: Some("manuscript".into()), ..p };
+    let ticked: Vec<String> = theme_items(&p, true).into_iter().filter(|(_, on)| *on).map(|(n, _)| n).collect();
+    assert_eq!(ticked, ["Manuscript"]);
+    let ticked: Vec<String> = theme_items(&p, false).into_iter().filter(|(_, on)| *on).map(|(n, _)| n).collect();
+    assert_eq!(ticked, ["Aurora"]);
+}
+
+/// dsky-ade6: a deleted theme that editing wore puts editing back to Same as Writing.
+#[test]
+fn deleting_the_editing_theme_returns_to_same_as_writing() {
+    let mut ui = Ui::open(DOC);
+    install(&mut ui, "temporary", "Temporary");
+    ui.set_prefs(|p| p.editing_theme = Some("temporary".into()));
+    ui.keys("cmd-,");
+    ui.click_id(("theme-mode", 1usize));
+    right_click(&mut ui, "theme-temporary");
+    ui.menu("Delete…");
+    ui.answer_prompt("Delete");
+    assert_eq!((prefs(&ui).theme.as_str(), prefs(&ui).editing_theme), ("dostoevsky", None));
+}
+
+/// dsky-ade6: the switch changes colours only: every line stays where it was (mode-switch-no-reflow).
+#[test]
+fn a_mode_theme_never_moves_the_text() {
+    let mut ui = Ui::open("A first paragraph that runs long enough to wrap onto a second line of the page, and then some more words after it.\n\nA second one.\n");
+    ui.set_prefs(|p| {
+        p.theme = "manuscript".into();
+        p.editing_theme = Some("white-nights".into());
+        p.effects = crate::prefs::Effects::Off;
+    });
+    let at = |ui: &Ui| [0, 40, 90, 120].map(|c| ui.point_for(c));
+    let writing = at(&ui);
+    ui.action(crate::actions::EditingMode);
+    assert_eq!(theme::palette().bg, dark_paper("white-nights"));
+    assert_eq!(at(&ui), writing);
+}
+
+/// dsky-ade6: with effects on, the switch fades: the first frame is between the two looks, and the
+/// next ones reach the new one.
+#[test]
+fn the_mode_switch_fades_unless_motion_is_off() {
+    let mut ui = Ui::open(DOC);
+    ui.set_prefs(|p| {
+        p.appearance = Appearance::Dark;
+        p.editing_theme = Some("white-nights".into());
+        p.effects = crate::prefs::Effects::On;
+    });
+    let (from, to) = (dark_paper("dostoevsky"), dark_paper("white-nights"));
+    ui.draw();
+    assert_eq!(theme::palette().bg, from);
+    ui.action(crate::actions::EditingMode);
+    std::thread::sleep(std::time::Duration::from_millis(80));
+    ui.draw();
+    let mid = theme::palette().bg;
+    assert!(mid != from && mid != to, "mid-fade: {mid:06x}");
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    ui.draw();
+    assert_eq!(theme::palette().bg, to);
+    ui.set_prefs(|p| p.effects = crate::prefs::Effects::Off);
+    ui.action(crate::actions::WritingMode);
+    assert_eq!(theme::palette().bg, from, "no fade with effects off");
 }

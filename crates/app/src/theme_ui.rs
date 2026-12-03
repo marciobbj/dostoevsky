@@ -10,7 +10,7 @@ use l10n::tr;
 
 use crate::actions::*;
 use crate::context_menu::{Command, ContextMenu, Item};
-use crate::prefs::Prefs;
+use crate::prefs::{Appearance, Prefs};
 use crate::sheets::{button, set_prefs, Sheet};
 use crate::theme::{self, c, ca, HexColor, Palette, Theme};
 use crate::view::{Mode, TextView, ViewEvent};
@@ -52,42 +52,115 @@ fn tile_row(id: &'static str) -> Stateful<Div> {
         .gap(px(8.))
 }
 
-/// The Project section's Theme row (PROJ-15): Default first, which follows General and paints its theme,
-/// then one tile per theme. A theme is made and edited in General, so there is no New here.
-pub(crate) fn project_tiles(own: Option<&str>, p: &Prefs, cx: &mut Context<Workspace>) -> AnyElement {
-    let own = own.filter(|id| theme::find(id).is_some());
-    let app = theme::find(&p.theme).or_else(|| theme::builtin("dostoevsky")).expect("BUILTINS lists it");
-    let follows = own.is_none();
-    let default = column("project-theme-default")
+/// A tile that follows another choice (Default, Same as Writing): it paints the theme it follows, with a
+/// dashed edge, and is ringed while nothing else is chosen.
+fn follow_tile(id: &'static str, shows: &str, label: &'static str, tip: &'static str, on: bool, pick: impl Fn(&mut Workspace, &mut Context<Workspace>) + 'static, cx: &mut Context<Workspace>) -> AnyElement {
+    let shows = theme::find(shows).or_else(|| theme::builtin("dostoevsky")).expect("BUILTINS lists it");
+    column(id)
         .child(ring(
-            follows,
-            little_page(&app).child(div().absolute().inset(px(3.)).rounded(px(TILE_R - 2.)).border_1().border_dashed().border_color(ca(theme::accent(), 0.8))),
+            on,
+            little_page(&shows).child(div().absolute().inset(px(3.)).rounded(px(TILE_R - 2.)).border_1().border_dashed().border_color(ca(theme::accent(), 0.8))),
         ))
-        .child(name_label(tr!("Default").into(), follows))
+        // Two lines when the name needs them (Same as Writing, and longer in other languages).
+        .child(name_label(label.into(), on).whitespace_normal().text_center().line_height(px(13.)))
         .role(Role::RadioButton)
-        .aria_label(tr!("Default"))
-        .aria_selected(follows)
-        .tooltip(|_, cx| cx.new(|_| crate::workspace::Tip::new(tr!("Follows the theme in General"), None)).into())
-        .on_click(cx.listener(move |this, _, _, cx| {
-            if this.project_theme().is_some() {
-                this.set_project_theme(None, cx);
-            }
-        }))
-        .test_support()
-        .into_any_element();
-    tile_row("project-theme-tiles")
-        .child(default)
-        .children(theme::all().into_iter().map(|(id, t, builtin)| tile(&id, &t, own == Some(id.as_str()), builtin, Scope::Project, cx)))
+        .aria_label(label)
+        .aria_selected(on)
+        .tooltip(move |_, cx| cx.new(|_| crate::workspace::Tip::new(tip, None)).into())
+        .on_click(cx.listener(move |this, _, _, cx| pick(this, cx)))
         .test_support()
         .into_any_element()
 }
 
-/// The Theme row's control: one tile per theme, built-ins first, then "New"; `note` on a line of its own
-/// under them.
-pub(crate) fn tiles(p: &Prefs, note: Option<AnyElement>, cx: &mut Context<Workspace>) -> AnyElement {
-    let current = p.theme.clone();
+/// Writing / Editing over the Theme rows (dsky-ade6): which mode's theme the tiles set. It opens on the
+/// window's mode; the theme editor's Light / Dark is the same pattern.
+fn mode_segment(id: &'static str, editing: bool, cx: &mut Context<Workspace>) -> AnyElement {
+    div()
+        .id(id)
+        .flex()
+        .rounded_md()
+        .border_1()
+        .border_color(c(theme::line()))
+        .overflow_hidden()
+        .children([(false, tr!("Writing")), (true, tr!("Editing"))].into_iter().enumerate().map(|(i, (mode, label))| {
+            let on = mode == editing;
+            div()
+                .id((id, i))
+                .px_3()
+                .py_1()
+                .cursor_pointer()
+                .when(i > 0, |d| d.border_l_1().border_color(c(theme::line())))
+                .when(on, |d| d.bg(ca(theme::accent(), 0.22)).text_color(c(theme::text())))
+                .when(!on, |d| d.text_color(c(theme::muted())).hover(|d| d.text_color(c(theme::text_2()))))
+                .role(Role::RadioButton)
+                .aria_label(label)
+                .aria_selected(on)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.theme_tab_editing = mode;
+                    cx.notify();
+                }))
+                .child(label)
+                .test_support()
+        }))
+        .test_support()
+        .into_any_element()
+}
+
+/// The segment over the tiles, the tiles under it.
+pub(crate) fn with_segment(id: &'static str, editing: bool, tiles: AnyElement, cx: &mut Context<Workspace>) -> AnyElement {
+    // Sized as the tiles alone are, so a narrow sheet still puts the pair under the row's label.
+    div().flex_1().min_w(px(3. * (TILE_W + 15.))).flex().flex_col().gap(px(10.)).child(div().flex().child(mode_segment(id, editing, cx))).child(tiles).into_any_element()
+}
+
+/// The Project section's Theme row (PROJ-15, dsky-ade6), for the mode the segment shows: Default first,
+/// which follows General and paints the theme that gives, then one tile per theme. A theme is made and
+/// edited in General, so there is no New here.
+pub(crate) fn project_tiles(look: &theme::Look, editing: bool, p: &Prefs, cx: &mut Context<Workspace>) -> AnyElement {
+    let there = |id: &Option<String>| id.clone().filter(|id| theme::find(id).is_some());
+    let own = there(if editing { &look.editing } else { &look.writing });
+    let follows = if editing { theme::Look { editing: None, ..look.clone() } } else { theme::Look { writing: None, ..look.clone() } };
+    let shows = theme::resolve(&follows, &p.theme, p.editing_theme.as_deref(), editing);
+    let default = follow_tile(
+        "project-theme-default",
+        &shows,
+        tr!("Default"),
+        tr!("Follows the theme in General"),
+        own.is_none(),
+        move |this, cx| {
+            this.set_project_look(|l| if editing { l.editing = None } else { l.writing = None }, cx);
+        },
+        cx,
+    );
+    tile_row("project-theme-tiles")
+        .child(default)
+        .children(theme::all().into_iter().map(|(id, t, builtin)| tile(&id, &t, own.as_deref() == Some(id.as_str()), builtin, Scope::Project, editing, cx)))
+        .test_support()
+        .into_any_element()
+}
+
+/// The Theme row's control for the mode the segment shows: in editing Same as Writing first, then one
+/// tile per theme, built-ins first, then "New"; `note` on a line of its own under them.
+pub(crate) fn tiles(p: &Prefs, editing: bool, note: Option<AnyElement>, cx: &mut Context<Workspace>) -> AnyElement {
+    let there = |id: &str| theme::find(id).is_some();
+    let current = if editing { p.editing_theme.clone().filter(|id| there(id)) } else { Some(p.theme.clone()) };
+    let same = editing.then(|| {
+        follow_tile(
+            "theme-same",
+            &p.theme,
+            tr!("Same as Writing"),
+            tr!("Follows the Writing theme"),
+            current.is_none(),
+            |_, cx| {
+                if Prefs::get(cx).editing_theme.is_some() {
+                    set_prefs(cx, |p| p.editing_theme = None);
+                }
+            },
+            cx,
+        )
+    });
     tile_row("theme-tiles")
-        .children(theme::all().into_iter().map(|(id, t, builtin)| tile(&id, &t, id == current, builtin, Scope::App, cx)))
+        .children(same)
+        .children(theme::all().into_iter().map(|(id, t, builtin)| tile(&id, &t, current.as_deref() == Some(id.as_str()), builtin, Scope::App, editing, cx)))
         .child(
             column("new-theme")
                 .child(
@@ -146,7 +219,7 @@ fn ring(on: bool, page: Div) -> Div {
 
 /// One theme's tile. In General a click sets the app's theme, a double click edits one of yours and a
 /// right click has the menu; in Project a click sets the project's own.
-fn tile(id: &str, t: &Theme, on: bool, builtin: bool, scope: Scope, cx: &mut Context<Workspace>) -> AnyElement {
+fn tile(id: &str, t: &Theme, on: bool, builtin: bool, scope: Scope, editing: bool, cx: &mut Context<Workspace>) -> AnyElement {
     let edit_id = id.to_string();
     let menu_id = id.to_string();
     let element_id = match scope {
@@ -161,17 +234,11 @@ fn tile(id: &str, t: &Theme, on: bool, builtin: bool, scope: Scope, cx: &mut Con
         .aria_selected(on)
         .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| match scope {
             Scope::Project => {
-                if this.project_theme().as_deref() != Some(edit_id.as_str()) {
-                    this.set_project_theme(Some(edit_id.clone()), cx);
-                }
+                let id = Some(edit_id.clone());
+                this.set_project_look(|l| if editing { l.editing = id } else { l.writing = id }, cx);
             }
             Scope::App if e.click_count() >= 2 && !builtin => this.theme_op(&edit_id, ThemeOp::Edit, window, cx),
-            Scope::App => {
-                if Prefs::get(cx).theme != edit_id {
-                    let id = edit_id.clone();
-                    set_prefs(cx, |p| p.theme = id);
-                }
-            }
+            Scope::App => set_mode_theme(editing, edit_id.clone(), cx),
         }))
         .when(scope == Scope::App, |d| {
             d.on_mouse_down(
@@ -186,11 +253,22 @@ fn tile(id: &str, t: &Theme, on: bool, builtin: bool, scope: Scope, cx: &mut Con
         .into_any_element()
 }
 
-/// Under General's tiles when the window's project has a theme of its own, so the ring and the window
-/// don't seem to disagree; the link opens the Project section.
+/// General's theme for writing or `editing`, unless it is that already.
+fn set_mode_theme(editing: bool, id: String, cx: &mut App) {
+    let p = Prefs::get(cx);
+    if editing && p.editing_theme.as_deref() != Some(id.as_str()) {
+        set_prefs(cx, |p| p.editing_theme = Some(id));
+    } else if !editing && p.theme != id {
+        set_prefs(cx, |p| p.theme = id);
+    }
+}
+
+/// Under General's tiles when the window's project has a theme of its own for the mode the segment
+/// shows, so the ring and the window don't seem to disagree; the link opens the Project section.
 pub(crate) fn own_theme_note(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
     let p = ws.project.as_ref()?;
-    let own = theme::find(p.theme.as_deref()?)?;
+    let own = if ws.theme_tab_editing { p.look.editing.as_deref() } else { p.look.writing.as_deref() };
+    let own = theme::find(own?)?;
     let name = crate::project::spoken(&crate::project::folder_name(&p.tree.root));
     Some(
         div()
@@ -291,7 +369,11 @@ fn field_box(id: impl Into<ElementId>, field: Entity<TextView>, width: Pixels) -
 
 impl Workspace {
     pub(crate) fn create_theme_sheet(&mut self, _: &CreateThemeSheet, window: &mut Window, cx: &mut Context<Self>) {
-        let current = Prefs::get(cx).theme.clone();
+        // A new theme starts from the one the mode shows: the segment's in Preferences, else the window's.
+        if !matches!(self.sheet, Some(Sheet::Prefs { .. })) {
+            self.theme_tab_editing = self.model.read(cx).layer;
+        }
+        let current = theme::theme_for(&theme::Look::default(), self.theme_tab_editing);
         let mut draft = theme::find(&current).unwrap_or_default();
         if theme::is_builtin(&current) {
             draft = seeds_only(draft);
@@ -300,18 +382,34 @@ impl Workspace {
         self.open_theme_editor(draft, None, window, cx);
     }
 
-    /// View → Theme. In a project window it sets the project's own theme, and Default (an empty id)
-    /// follows Preferences again (dsky-m2x6); elsewhere it sets the app's.
+    /// View → Theme, for the window's mode (dsky-ade6). In a project window it sets the project's own
+    /// theme, and Default (an empty id) follows Preferences again (dsky-m2x6); elsewhere it sets the
+    /// app's, and in editing an empty id is Same as Writing.
     pub(crate) fn select_theme(&mut self, action: &SelectTheme, _: &mut Window, cx: &mut Context<Self>) {
+        let editing = self.model.read(cx).layer;
+        let id = Some(action.id.clone()).filter(|id| theme::find(id).is_some());
+        if !action.id.is_empty() && id.is_none() {
+            return;
+        }
         if self.project.is_some() {
-            let id = Some(action.id.clone()).filter(|id| theme::find(id).is_some());
-            if (!action.id.is_empty() && id.is_none()) || id == self.project_theme() {
-                return;
-            }
-            self.set_project_theme(id, cx);
-        } else if theme::find(&action.id).is_some() {
-            let id = action.id.clone();
-            set_prefs(cx, |p| p.theme = id);
+            self.set_project_look(|l| if editing { l.editing = id } else { l.writing = id }, cx);
+        } else if let Some(id) = id {
+            set_mode_theme(editing, id, cx);
+        } else if editing && Prefs::get(cx).editing_theme.is_some() {
+            set_prefs(cx, |p| p.editing_theme = None);
+        }
+    }
+
+    /// View → Appearance and ⌃⌘L (dsky-ade6): in a project window they set the project's own, and
+    /// Default (`None`) follows General again, as View → Theme does there; elsewhere General's. `toggle`
+    /// flips the half the window shows.
+    pub(crate) fn set_appearance(&mut self, to: Option<Appearance>, toggle: bool, cx: &mut Context<Self>) {
+        let look = self.project_look();
+        let to = if toggle { Some(if theme::window_is_light(&look) { Appearance::Dark } else { Appearance::Light }) } else { to };
+        if self.project.is_some() {
+            self.set_project_look(|l| l.appearance = to, cx);
+        } else if let Some(to) = to {
+            set_prefs(cx, |p| p.appearance = to);
         }
     }
 
@@ -342,11 +440,15 @@ impl Workspace {
             if rx.await == Ok(0) {
                 let _ = this.update(cx, |_, cx| {
                     theme::delete(&id);
-                    if Prefs::get(cx).theme == id {
-                        set_prefs(cx, |p| p.theme = "dostoevsky".into());
-                    } else {
-                        set_prefs(cx, |_| {});
-                    }
+                    // Writing falls back to Dostoevsky, editing to the same as writing.
+                    set_prefs(cx, |p| {
+                        if p.theme == id {
+                            p.theme = "dostoevsky".into();
+                        }
+                        if p.editing_theme.as_deref() == Some(id.as_str()) {
+                            p.editing_theme = None;
+                        }
+                    });
                     crate::refresh_menus(cx);
                 });
             }
@@ -471,7 +573,8 @@ impl Workspace {
         let draft = editor.draft.clone();
         match theme::save(&id, &draft) {
             Ok(()) => {
-                set_prefs(cx, |p| p.theme = id);
+                // Made from the tiles: taken for the mode the segment shows.
+                set_mode_theme(self.theme_tab_editing, id, cx);
                 crate::refresh_menus(cx);
                 self.close_sheet(window, cx);
             }
@@ -517,7 +620,7 @@ impl Workspace {
             }
         }
         if let Some(id) = selected {
-            set_prefs(cx, |p| p.theme = id);
+            set_mode_theme(self.theme_tab_editing, id, cx);
             crate::refresh_menus(cx);
         }
         if errors.is_empty() {

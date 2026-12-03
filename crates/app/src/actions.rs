@@ -167,6 +167,7 @@ actions!(
         AppearanceDark,
         AppearanceLight,
         AppearanceSystem,
+        AppearanceDefault,
         ToggleAppearance,
         OpenKeymapFile,
         NewLooseDocument,
@@ -605,9 +606,9 @@ pub fn shortcut_groups() -> Vec<ShortcutGroup> {
     ]
 }
 
-/// `project` is what the front window shows: File and View name what's in it. `editing` is the
-/// front window's mode, checked in View.
-pub fn menus(recent: &[std::path::PathBuf], prefs: &Prefs, project: Option<crate::project::Kind>, project_theme: Option<&str>, editing: bool) -> Vec<Menu> {
+/// `project` is what the front window shows: File and View name what's in it; `look` is its project's
+/// own. `editing` is the front window's mode, checked in View.
+pub fn menus(recent: &[std::path::PathBuf], prefs: &Prefs, project: Option<crate::project::Kind>, look: &crate::theme::Look, editing: bool) -> Vec<Menu> {
     let recent_items: Vec<MenuItem> = if recent.is_empty() {
         vec![MenuItem::action(tr!("No Recent Documents"), NoAction).disabled(true)]
     } else {
@@ -660,19 +661,43 @@ pub fn menus(recent: &[std::path::PathBuf], prefs: &Prefs, project: Option<crate
         };
         view_items.extend([MenuItem::action(side, ToggleProject), MenuItem::separator()]);
     }
-    // In a project window the submenu sets the project's own theme, and Default follows Preferences (dsky-m2x6).
-    let shown = crate::theme::effective(project_theme, &prefs.theme);
-    let own = project.is_some() && project_theme.is_some_and(|id| crate::theme::find(id).is_some());
+    // The submenu sets the theme for the window's mode (dsky-ade6). In a project window it sets the
+    // project's own, and Default follows Preferences (dsky-m2x6); elsewhere editing can be the same as
+    // writing.
+    let there = |id: Option<&str>| id.filter(|id| crate::theme::find(id).is_some()).map(str::to_string);
+    let name = |id: &str| crate::theme::find(id).map(|t| t.name).unwrap_or_default();
+    let resolve = |look: &crate::theme::Look| crate::theme::resolve(look, &prefs.theme, prefs.editing_theme.as_deref(), editing);
+    let no_project = crate::theme::Look::default();
+    let look = if project.is_some() { look } else { &no_project };
+    let own = if project.is_some() {
+        there(if editing { look.editing.as_deref() } else { look.writing.as_deref() })
+    } else if editing {
+        there(prefs.editing_theme.as_deref())
+    } else {
+        Some(prefs.theme.clone())
+    };
     let mut theme_items: Vec<MenuItem> = Vec::new();
-    if project.is_some() {
-        let app = crate::theme::find(&prefs.theme).map(|t| t.name).unwrap_or_default();
-        theme_items.extend([MenuItem::action(tr!("Default ({theme})", theme = app), SelectTheme { id: String::new() }).checked(!own), MenuItem::separator()]);
+    if project.is_some() || editing {
+        let follows = if editing { crate::theme::Look { editing: None, ..look.clone() } } else { crate::theme::Look { writing: None, ..look.clone() } };
+        let shown = name(&resolve(&follows));
+        let label = if project.is_some() { tr!("Default ({theme})", theme = shown) } else { tr!("Same as Writing ({theme})", theme = shown) };
+        theme_items.extend([MenuItem::action(label, SelectTheme { id: String::new() }).checked(own.is_none()), MenuItem::separator()]);
     }
-    theme_items.extend(
-        crate::theme::all()
-            .into_iter()
-            .map(|(id, theme, _)| MenuItem::action(theme.name, SelectTheme { id: id.clone() }).checked(if project.is_some() { own && shown == id } else { prefs.theme == id })),
-    );
+    theme_items.extend(crate::theme::all().into_iter().map(|(id, theme, _)| MenuItem::action(theme.name, SelectTheme { id: id.clone() }).checked(own.as_deref() == Some(id.as_str()))));
+    // A project window's appearance is its own too, with Default following General's.
+    let appearance_name = |a: Appearance| match a {
+        Appearance::Dark => tr!("Dark").to_string(),
+        Appearance::Light => tr!("Light").to_string(),
+        Appearance::System => crate::os_text::match_system().to_string(),
+    };
+    let appearance_on = if project.is_some() { look.appearance } else { Some(prefs.appearance) };
+    let mut appearance_items: Vec<MenuItem> = Vec::new();
+    if project.is_some() {
+        appearance_items.extend([
+            MenuItem::action(tr!("Default ({appearance})", appearance = appearance_name(prefs.appearance)), AppearanceDefault).checked(appearance_on.is_none()),
+            MenuItem::separator(),
+        ]);
+    }
     theme_items.extend([MenuItem::separator(), MenuItem::action(tr!("New Theme…"), CreateThemeSheet)]);
     view_items.extend([
         MenuItem::action(tr!("Writing"), WritingMode).checked(!editing),
@@ -687,13 +712,13 @@ pub fn menus(recent: &[std::path::PathBuf], prefs: &Prefs, project: Option<crate
         MenuItem::action(tr!("Markdown Source"), ViewSource),
         MenuItem::separator(),
         MenuItem::submenu(Menu::new(tr!("Theme")).items(theme_items)),
-        MenuItem::submenu(Menu::new(tr!("Appearance")).items([
-            MenuItem::action(tr!("Dark"), AppearanceDark).checked(prefs.appearance == Appearance::Dark),
-            MenuItem::action(tr!("Light"), AppearanceLight).checked(prefs.appearance == Appearance::Light),
-            MenuItem::action(crate::os_text::match_system(), AppearanceSystem).checked(prefs.appearance == Appearance::System),
+        MenuItem::submenu(Menu::new(tr!("Appearance")).items(appearance_items.into_iter().chain([
+            MenuItem::action(tr!("Dark"), AppearanceDark).checked(appearance_on == Some(Appearance::Dark)),
+            MenuItem::action(tr!("Light"), AppearanceLight).checked(appearance_on == Some(Appearance::Light)),
+            MenuItem::action(crate::os_text::match_system(), AppearanceSystem).checked(appearance_on == Some(Appearance::System)),
             MenuItem::separator(),
             MenuItem::action(tr!("Toggle Dark / Light"), ToggleAppearance),
-        ])),
+        ]))),
         MenuItem::submenu(Menu::new(tr!("Text")).items({
             let mut text_items = vec![
                 MenuItem::action(tr!("Bigger"), TextBigger).disabled(prefs.font_size >= Prefs::TEXT_SIZES[3]),
@@ -942,7 +967,7 @@ mod tests {
     /// The bar off the Mac draws its names from `menu_titles`: the same as the menus'.
     #[test]
     fn menu_titles_name_the_menus() {
-        let menus = super::menus(&[], &crate::prefs::Prefs::default(), None, None, false);
+        let menus = super::menus(&[], &crate::prefs::Prefs::default(), None, &crate::theme::Look::default(), false);
         let names: Vec<String> = menus.iter().map(|m| m.name.to_string()).collect();
         assert_eq!(names, super::menu_titles());
     }

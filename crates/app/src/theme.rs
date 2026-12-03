@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use crate::prefs::{Appearance, HandFont, Prefs};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
     pub bg: u32,
     pub bg_panel: u32,
@@ -471,9 +471,9 @@ pub struct Themes {
 
 thread_local! {
     static THEMES: RefCell<Themes> = RefCell::new(Themes::default());
-    /// The theme in Preferences, resolved into both halves: (light, dark).
-    static BASE: RefCell<(Palette, Palette)> = const { RefCell::new((LIGHT, DARK)) };
-    /// The palette of the window being drawn: the preference's, or its project's own (`begin_window`).
+    /// Preferences → General's look, as `apply_for` last read it.
+    static GENERAL: RefCell<General> = RefCell::new(General::default());
+    /// The palette of the window being drawn: its mode's, its project's own (`begin_window`).
     static RESOLVED: RefCell<(Palette, Palette)> = const { RefCell::new((LIGHT, DARK)) };
     /// Each theme's two halves, resolved once until `reload`.
     static PAIRS: RefCell<BTreeMap<String, (Palette, Palette)>> = const { RefCell::new(BTreeMap::new()) };
@@ -528,18 +528,100 @@ pub fn pair(id: &str) -> Option<(Palette, Palette)> {
     Some(pair)
 }
 
-/// The theme a window shows (dsky-m2x6): its project's own when it has one that exists, else the one in
-/// Preferences.
-pub fn effective(project: Option<&str>, prefs_theme: &str) -> String {
-    project.filter(|id| find(id).is_some()).unwrap_or(prefs_theme).to_string()
+/// What a project chooses for its windows (dsky-m2x6, dsky-ade6): a theme for writing, one for
+/// editing, an appearance. Each `None` follows Preferences → General, and so does an id that names a
+/// theme that is gone. A window with no project wears `Look::default()`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Look {
+    pub writing: Option<String>,
+    pub editing: Option<String>,
+    pub appearance: Option<Appearance>,
 }
 
-/// A window's draw begins here: its palette is its project's own theme, else the preference's. Every
-/// colour is read from the thread, and a thread draws one window at a time, so this is what lets two
-/// windows show two themes; `Workspace::render` and `About::render` call it first.
-pub fn begin_window(project: Option<&str>) {
-    let halves = project.and_then(pair).unwrap_or_else(|| BASE.with(|b| *b.borrow()));
+/// Preferences → General's side of every window's look, and whether the system is light.
+struct General {
+    writing: String,
+    editing: Option<String>,
+    appearance: Appearance,
+    system_light: bool,
+}
+
+impl Default for General {
+    fn default() -> Self {
+        General { writing: "dostoevsky".into(), editing: None, appearance: Appearance::Dark, system_light: false }
+    }
+}
+
+/// The theme a window shows in writing or in `editing` (dsky-ade6): the project's for that mode, else
+/// General's; editing that chose nothing, anywhere, wears writing's. A gone theme counts as none.
+pub fn resolve(look: &Look, writing: &str, editing_pref: Option<&str>, editing: bool) -> String {
+    let there = |id: Option<&str>| id.filter(|id| find(id).is_some()).map(str::to_string);
+    let shown = there(look.writing.as_deref()).or_else(|| there(Some(writing))).unwrap_or_else(|| "dostoevsky".into());
+    if !editing {
+        return shown;
+    }
+    there(look.editing.as_deref()).or_else(|| there(editing_pref)).unwrap_or(shown)
+}
+
+/// `resolve` with Preferences as `apply_for` last read them.
+pub fn theme_for(look: &Look, editing: bool) -> String {
+    GENERAL.with(|g| {
+        let g = g.borrow();
+        resolve(look, &g.writing, g.editing.as_deref(), editing)
+    })
+}
+
+pub fn light_for(appearance: Appearance, system_light: bool) -> bool {
+    match appearance {
+        Appearance::Dark => false,
+        Appearance::Light => true,
+        Appearance::System => system_light,
+    }
+}
+
+/// Whether a window with this look shows the light half: its project's appearance, else General's.
+pub fn window_is_light(look: &Look) -> bool {
+    GENERAL.with(|g| {
+        let g = g.borrow();
+        light_for(look.appearance.unwrap_or(g.appearance), g.system_light)
+    })
+}
+
+/// Whether the system itself is light, as `apply_for` last read it.
+pub fn system_light() -> bool {
+    GENERAL.with(|g| g.borrow().system_light)
+}
+
+/// A window's draw begins here: its palette is its mode's theme (its project's own, else Preferences'),
+/// in its half. Every colour is read from the thread, and a thread draws one window at a time, so this is
+/// what lets two windows show two looks; `Workspace::render` and `About::render` call it first.
+pub fn begin_window(look: &Look, editing: bool) {
+    let halves = pair(&theme_for(look, editing)).or_else(|| pair("dostoevsky")).expect("BUILTINS lists it");
     RESOLVED.with(|r| *r.borrow_mut() = halves);
+    LIGHT_ON.with(|l| l.set(window_is_light(look)));
+}
+
+/// Draws the window with these halves instead, as a mode switch fades from one look to the next.
+pub fn set_resolved(halves: (Palette, Palette)) {
+    RESOLVED.with(|r| *r.borrow_mut() = halves);
+}
+
+impl Palette {
+    /// `t` of the way from `self` to `to`, every colour mixed in sRGB.
+    pub fn mix(&self, to: &Palette, t: f32) -> Palette {
+        let t = t.clamp(0., 1.);
+        let channel = |a: u32, b: u32, shift: u32| {
+            let (a, b) = (((a >> shift) & 0xff) as f32, ((b >> shift) & 0xff) as f32);
+            ((a + (b - a) * t).round() as u32) << shift
+        };
+        let mut out = *self;
+        for name in Palette::NAMES {
+            let (a, b) = (self.get(name).unwrap_or(0), to.get(name).unwrap_or(0));
+            out.set(name, channel(a, b, 16) | channel(a, b, 8) | channel(a, b, 0));
+        }
+        out.shadow_alpha = self.shadow_alpha + (to.shadow_alpha - self.shadow_alpha) * t;
+        out
+    }
 }
 
 fn safe_id(id: &str) -> bool {
@@ -666,12 +748,17 @@ pub fn apply(cx: &mut App) {
     apply_for(system, cx);
 }
 
+/// `system` is the app's appearance: the system's while Appearance is Match macOS (or off the Mac).
 pub fn apply_for(system: WindowAppearance, cx: &mut App) {
-    HAND.with(|h| h.set(Prefs::get(cx).hand_font));
-    let id = Prefs::get(cx).theme.clone();
-    let halves = pair(&id).or_else(|| pair("dostoevsky")).expect("BUILTINS lists it");
-    BASE.with(|b| *b.borrow_mut() = halves);
-    RESOLVED.with(|r| *r.borrow_mut() = halves);
+    let p = Prefs::get(cx);
+    HAND.with(|h| h.set(p.hand_font));
+    let system_light = crate::platform::system_is_light(p.appearance, system);
+    let was_light = is_light();
+    GENERAL.with(|g| {
+        *g.borrow_mut() = General { writing: p.theme.clone(), editing: p.editing_theme.clone(), appearance: p.appearance, system_light };
+    });
+    // Until a window draws: the app's own look, in writing.
+    begin_window(&Look::default(), false);
     let opacity = Prefs::get(cx).background_opacity.clamp(MIN_OPACITY, 1.);
     let was = OPACITY.with(|o| o.replace(opacity));
     if window_background(was) != window_background(opacity) {
@@ -691,13 +778,7 @@ pub fn apply_for(system: WindowAppearance, cx: &mut App) {
             Appearance::System => None,
         });
     }
-    let light = match pref {
-        Appearance::Dark => false,
-        Appearance::Light => true,
-        Appearance::System => matches!(system, WindowAppearance::Light | WindowAppearance::VibrantLight),
-    };
-    if light != is_light() {
-        LIGHT_ON.with(|l| l.set(light));
+    if is_light() != was_light {
         cx.refresh_windows();
     }
 }
@@ -792,7 +873,8 @@ impl AssetSource for Assets {
 
 #[cfg(test)]
 mod tests {
-    use super::{builtin, contrast, matched_alpha, save, Assets, HexColor, Palette, Theme, Variant, DARK, GHOST_HOVER_STEP, LIGHT, THEMES};
+    use super::{builtin, contrast, matched_alpha, save, Assets, HexColor, Look, Palette, Theme, Variant, DARK, GHOST_HOVER_STEP, LIGHT, THEMES};
+    use crate::prefs::Appearance;
     use gpui_kit::AssetSource;
 
     #[test]
@@ -909,25 +991,69 @@ mod tests {
         assert!(save("dostoevsky", &Theme::default()).is_err());
     }
 
-    #[test]
-    fn a_project_theme_wins_until_it_is_gone() {
-        assert_eq!(super::effective(None, "dostoevsky"), "dostoevsky");
-        assert_eq!(super::effective(Some("aurora"), "dostoevsky"), "aurora");
-        assert_eq!(super::effective(Some("nowhere"), "manuscript"), "manuscript", "a theme that is gone reads as the preference's");
+    fn look(writing: Option<&str>, editing: Option<&str>) -> Look {
+        Look { writing: writing.map(Into::into), editing: editing.map(Into::into), appearance: None }
     }
 
-    /// dsky-m2x6: the palette belongs to the window being drawn.
+    #[test]
+    fn a_project_theme_wins_until_it_is_gone() {
+        let resolve = |l: &Look, w: &str| super::resolve(l, w, None, false);
+        assert_eq!(resolve(&Look::default(), "dostoevsky"), "dostoevsky");
+        assert_eq!(resolve(&look(Some("aurora"), None), "dostoevsky"), "aurora");
+        assert_eq!(resolve(&look(Some("nowhere"), None), "manuscript"), "manuscript", "a theme that is gone reads as the preference's");
+        assert_eq!(resolve(&Look::default(), "nowhere"), "dostoevsky");
+    }
+
+    /// dsky-ade6: editing's theme, wherever it was chosen, else writing's.
+    #[test]
+    fn editing_wears_its_own_theme_else_writings() {
+        let r = |l: &Look, pref: Option<&str>| super::resolve(l, "dostoevsky", pref, true);
+        assert_eq!(r(&Look::default(), None), "dostoevsky", "nothing chosen: editing is writing's");
+        assert_eq!(r(&Look::default(), Some("manuscript")), "manuscript");
+        assert_eq!(r(&Look::default(), Some("nowhere")), "dostoevsky", "a gone theme is the same as writing");
+        assert_eq!(r(&look(Some("aurora"), None), None), "aurora", "a project's writing theme carries into editing");
+        assert_eq!(r(&look(Some("aurora"), None), Some("manuscript")), "manuscript", "unless General has an editing theme");
+        assert_eq!(r(&look(Some("aurora"), Some("petersburg")), Some("manuscript")), "petersburg", "the project's own editing theme wins");
+        assert_eq!(super::resolve(&look(Some("aurora"), Some("petersburg")), "dostoevsky", None, false), "aurora", "and writing keeps its own");
+    }
+
+    /// dsky-m2x6, dsky-ade6: the palette belongs to the window being drawn, and its mode.
     #[test]
     fn a_window_sets_the_palette_it_is_drawn_with() {
-        super::begin_window(None);
-        let base = super::resolved();
-        super::begin_window(Some("aurora"));
+        let halves = || (super::resolved().0.bg, super::resolved().1.bg);
+        super::begin_window(&Look::default(), false);
+        let base = halves();
+        super::begin_window(&look(Some("aurora"), None), false);
         assert_eq!(super::palette().bg, builtin("aurora").unwrap().dark.paper.0);
-        super::begin_window(Some("manuscript"));
-        assert_eq!((super::resolved().0.bg, super::resolved().1.bg), (0xefe4cb, 0x1c160f));
-        super::begin_window(Some("nowhere"));
-        assert_eq!((super::resolved().0.bg, super::resolved().1.bg), (base.0.bg, base.1.bg), "a theme that is gone is the preference's");
-        super::begin_window(None);
-        assert_eq!((super::resolved().0.bg, super::resolved().1.bg), (base.0.bg, base.1.bg));
+        super::begin_window(&look(Some("manuscript"), None), false);
+        assert_eq!(halves(), (0xefe4cb, 0x1c160f));
+        super::begin_window(&look(Some("manuscript"), Some("petersburg")), true);
+        assert_eq!(super::palette().bg, builtin("petersburg").unwrap().dark.paper.0, "an editing window wears editing's");
+        super::begin_window(&look(Some("nowhere"), None), false);
+        assert_eq!(halves(), base, "a theme that is gone is the preference's");
+        super::begin_window(&Look::default(), false);
+        assert_eq!(halves(), base);
+    }
+
+    /// A project's appearance picks the half for its windows only.
+    #[test]
+    fn a_window_takes_its_projects_appearance() {
+        let dark = DARK.bg;
+        super::begin_window(&Look { appearance: Some(Appearance::Light), ..Look::default() }, false);
+        assert!(super::is_light());
+        assert_eq!(super::palette().bg, LIGHT.bg);
+        super::begin_window(&Look::default(), false);
+        assert!(!super::is_light(), "General's (dark, here) for the rest");
+        assert_eq!(super::palette().bg, dark);
+    }
+
+    #[test]
+    fn palettes_mix_every_colour() {
+        let half = DARK.mix(&LIGHT, 0.5);
+        assert_eq!(DARK.mix(&LIGHT, 0.), DARK);
+        assert_eq!(DARK.mix(&LIGHT, 1.), LIGHT);
+        let mid = |a: u32, b: u32, s: u32| ((((a >> s) & 0xff) + ((b >> s) & 0xff)) as f32 / 2.).round() as u32;
+        assert_eq!((half.bg >> 16) & 0xff, mid(DARK.bg, LIGHT.bg, 16));
+        assert_eq!((half.accent >> 8) & 0xff, mid(DARK.accent, LIGHT.accent, 8));
     }
 }

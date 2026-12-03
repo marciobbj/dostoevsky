@@ -179,8 +179,8 @@ pub enum Place {
 
 pub struct ProjectWindow {
     pub tree: Tree,
-    /// A theme of the project's own (dsky-m2x6): a theme id; `None` follows Preferences.
-    pub theme: Option<String>,
+    /// The project's own look (dsky-m2x6, dsky-ade6): what it leaves out follows Preferences.
+    pub look: theme::Look,
     pub open: bool,
     pub focus: FocusHandle,
     pub parked: HashMap<PathBuf, Parked>,
@@ -481,7 +481,9 @@ impl ProjectWindow {
             panel_closed: !self.open,
             kind: here.then(|| s.kind.key().to_string()),
             notes: if here { s.notes } else { None },
-            theme: if here { self.theme.clone() } else { None },
+            theme: if here { self.look.writing.clone() } else { None },
+            editing_theme: if here { self.look.editing.clone() } else { None },
+            appearance: if here { project::LookLines::of(&self.look).appearance.filter(|a| !a.is_empty()) } else { None },
         };
         files::save_project_memory(&self.tree.root, &memory);
     }
@@ -515,10 +517,11 @@ impl Workspace {
         self.project.as_ref().map(|p| p.tree.kind)
     }
 
-    /// The project's theme of its own, as chosen (dsky-m2x6); `None` follows Preferences. It may name a
-    /// theme that is gone: `theme::effective` and `theme::begin_window` read that as the preference's.
-    pub fn project_theme(&self) -> Option<String> {
-        self.project.as_ref().and_then(|p| p.theme.clone())
+    /// The project's look of its own, as chosen (dsky-m2x6, dsky-ade6); a window with no project, or a
+    /// project that chose nothing, follows Preferences. It may name a theme that is gone:
+    /// `theme::begin_window` reads that as the preference's.
+    pub fn project_look(&self) -> theme::Look {
+        self.project.as_ref().map(|p| p.look.clone()).unwrap_or_default()
     }
 
     pub fn holds(&self, path: &Path) -> bool {
@@ -581,7 +584,7 @@ impl Workspace {
         self.file_panel = None;
         self.project = Some(ProjectWindow {
             tree,
-            theme: project::theme(&root),
+            look: project::look(&root),
             open: !memory.panel_closed,
             focus: cx.focus_handle(),
             parked: HashMap::new(),
@@ -616,7 +619,7 @@ impl Workspace {
         self.count_words(cx);
         self.remember_project();
         self.quiet_journal_page(cx);
-        crate::set_front_project(self.project_kind(), self.project_theme(), cx);
+        crate::set_front_project(self.project_kind(), self.project_look(), cx);
         if ask {
             self.ask_project_type(window, cx);
         }
@@ -625,8 +628,8 @@ impl Workspace {
 
     pub(crate) fn apply_settings(&mut self, s: project::Settings, cx: &mut Context<Self>) -> bool {
         let Some(root) = self.project_root().map(Path::to_path_buf) else { return false };
-        // A plain folder's theme is kept on this computer; once the folder takes a file it goes with the rest.
-        let s = project::Settings { theme: s.theme.or_else(|| self.project_theme()), ..s };
+        // A plain folder's look is kept on this computer; once the folder takes a file it goes with the rest.
+        let s = project::Settings { look: s.look.or(project::LookLines::of(&self.project_look())), ..s };
         if project::keeps_settings_file(&root, &s) {
             if let Err(e) = project::write_settings(&root, &s) {
                 self.flash_status(tr!("Couldn't save the project’s type: {error}", error = e), cx);
@@ -637,19 +640,25 @@ impl Workspace {
         p.tree = project::scan_as(&root, Some(s));
         self.remember_project();
         self.quiet_journal_page(cx);
-        crate::set_front_project(self.project_kind(), self.project_theme(), cx);
+        crate::set_front_project(self.project_kind(), self.project_look(), cx);
         self.count_words(cx);
         cx.notify();
         true
     }
 
-    /// A theme of the project's own, or `None` to follow Preferences (PROJ-15, dsky-m2x6): in `.dostoevsky`
-    /// when the folder keeps one, else on this computer with its type. A guessed type becomes the chosen
-    /// one, as choosing the notes folder makes it.
-    pub(crate) fn set_project_theme(&mut self, id: Option<String>, cx: &mut Context<Self>) -> bool {
+    /// The project's own look, changed by `f` (PROJ-15, dsky-m2x6, dsky-ade6): a theme for writing, one
+    /// for editing and an appearance, each `None` following Preferences; in `.dostoevsky` when the folder
+    /// keeps one, else on this computer with its type. A guessed type becomes the chosen one, as choosing
+    /// the notes folder makes it.
+    pub(crate) fn set_project_look(&mut self, f: impl FnOnce(&mut theme::Look), cx: &mut Context<Self>) -> bool {
         let Some(p) = &self.project else { return false };
         let root = p.tree.root.clone();
-        let s = project::Settings { theme: Some(id.clone().unwrap_or_default()), ..p.tree.settings() };
+        let mut look = p.look.clone();
+        f(&mut look);
+        if look == p.look {
+            return true;
+        }
+        let s = project::Settings { look: project::LookLines::of(&look), ..p.tree.settings() };
         if project::keeps_settings_file(&root, &s) {
             if let Err(e) = project::write_settings(&root, &s) {
                 self.flash_status(tr!("Couldn't save the project’s theme: {error}", error = e), cx);
@@ -657,12 +666,12 @@ impl Workspace {
             }
         }
         let Some(p) = &mut self.project else { return false };
-        p.theme = id;
+        p.look = look;
         if !p.tree.chosen {
-            p.tree = project::scan_as(&root, Some(project::Settings { theme: None, ..s }));
+            p.tree = project::scan_as(&root, Some(project::Settings { look: Default::default(), ..s }));
         }
         self.remember_project();
-        crate::set_front_project(self.project_kind(), self.project_theme(), cx);
+        crate::set_front_project(self.project_kind(), self.project_look(), cx);
         cx.notify();
         true
     }
@@ -772,11 +781,11 @@ impl Workspace {
     pub fn rescan(&mut self, cx: &mut Context<Self>) {
         self.reload_drawer_if_changed(cx);
         let Some(p) = &mut self.project else { return };
-        // `.dostoevsky` edited outside: the watcher skips dot files, so its theme is read here.
-        let theme = if p.tree.root.join(project::SETTINGS_FILE).exists() { project::theme(&p.tree.root) } else { p.theme.clone() };
-        if theme != p.theme {
-            p.theme = theme;
-            crate::set_front_project(Some(p.tree.kind), p.theme.clone(), cx);
+        // `.dostoevsky` edited outside: the watcher skips dot files, so its look is read here.
+        let look = if p.tree.root.join(project::SETTINGS_FILE).exists() { project::look(&p.tree.root) } else { p.look.clone() };
+        if look != p.look {
+            p.look = look;
+            crate::set_front_project(Some(p.tree.kind), p.look.clone(), cx);
             cx.notify();
         }
         // A choice kept in Application Support (a plain folder) stays with the tree.
@@ -789,7 +798,7 @@ impl Workspace {
         p.tree = tree;
         if kind_changed {
             self.quiet_journal_page(cx);
-            crate::set_front_project(self.project_kind(), self.project_theme(), cx);
+            crate::set_front_project(self.project_kind(), self.project_look(), cx);
         }
         self.count_words(cx);
         cx.notify();
@@ -1284,7 +1293,7 @@ impl Workspace {
     fn start_with(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Self>) {
         let Some(root) = self.project_root().map(Path::to_path_buf) else { return };
         let notes = self.project.as_ref().and_then(|p| p.tree.settings().notes);
-        if !self.apply_settings(project::Settings { kind, notes, title: None, author: None, date: None, theme: None }, cx) {
+        if !self.apply_settings(project::Settings { kind, notes, title: None, author: None, date: None, look: Default::default() }, cx) {
             return;
         }
         if kind == Kind::Journal {
@@ -1310,7 +1319,7 @@ impl Workspace {
         let dir = match &p.tree.notes_dir {
             Some(d) => d.clone(),
             None => {
-                let s = project::Settings { kind: p.tree.kind, notes: Some("notes".into()), title: None, author: None, date: None, theme: None };
+                let s = project::Settings { kind: p.tree.kind, notes: Some("notes".into()), title: None, author: None, date: None, look: Default::default() };
                 if !self.apply_settings(s, cx) {
                     return;
                 }

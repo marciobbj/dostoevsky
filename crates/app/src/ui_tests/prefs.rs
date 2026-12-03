@@ -316,7 +316,7 @@ fn zen_and_typewriter_default_on() {
 #[test]
 fn view_menu_checks_the_current_settings() {
     let p = Prefs { appearance: Appearance::Light, zen_writing: true, typewriter: false, ..Prefs::default() };
-    let menus = crate::actions::menus(&[], &p, None, None, false);
+    let menus = crate::actions::menus(&[], &p, None, &crate::theme::Look::default(), false);
     let view = menus.iter().find(|m| m.name.as_ref() == "View").unwrap();
     let checked = |items: &[MenuItem], name: &str| {
         items.iter().find_map(|it| match it {
@@ -347,7 +347,7 @@ fn view_menu_checks_the_current_settings() {
     let marks: Vec<_> = ["Dostoevsky", "Petersburg", "Aurora"].iter().map(|n| checked(&themes.items, n)).collect();
     assert_eq!(marks, [Some(true), Some(false), Some(false)]);
     let p = Prefs { theme: "petersburg".into(), ..p };
-    let view = crate::actions::menus(&[], &p, None, None, false).into_iter().find(|m| m.name.as_ref() == "View").unwrap();
+    let view = crate::actions::menus(&[], &p, None, &crate::theme::Look::default(), false).into_iter().find(|m| m.name.as_ref() == "View").unwrap();
     let themes = view
         .items
         .iter()
@@ -453,7 +453,7 @@ fn text_size_keys() {
 #[test]
 fn text_size_menu_items() {
     fn with_text_menu(p: &Prefs, f: impl FnOnce(&[MenuItem])) {
-        let menus = crate::actions::menus(&[], p, None, None, false);
+        let menus = crate::actions::menus(&[], p, None, &crate::theme::Look::default(), false);
         let m = menus
             .iter()
             .find(|m| m.name.as_ref() == "View")

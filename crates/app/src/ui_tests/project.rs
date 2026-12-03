@@ -28,7 +28,7 @@ fn unchosen_book() -> TempDir {
 }
 
 fn choose(d: &TempDir, kind: Kind, notes: Option<&str>) {
-    crate::project::write_settings(&d.0, &crate::project::Settings { kind, notes: notes.map(String::from), title: None, author: None, date: None, theme: None }).unwrap();
+    crate::project::write_settings(&d.0, &crate::project::Settings { kind, notes: notes.map(String::from), title: None, author: None, date: None, look: Default::default() }).unwrap();
 }
 
 fn path_of(ui: &Ui) -> Option<PathBuf> {
@@ -257,7 +257,7 @@ fn a_journal_opens_on_today_with_its_date() {
 fn journal(name: &str, date: Option<crate::project::DateHeading>) -> TempDir {
     let d = TempDir::new(name);
     d.file("2020-01-01.md", "New year.\n");
-    crate::project::write_settings(&d.0, &crate::project::Settings { kind: Kind::Journal, notes: None, title: None, author: None, date, theme: None }).unwrap();
+    crate::project::write_settings(&d.0, &crate::project::Settings { kind: Kind::Journal, notes: None, title: None, author: None, date, look: Default::default() }).unwrap();
     d
 }
 
@@ -807,7 +807,7 @@ fn a_project_reopens_where_you_left_it() {
 fn menus_name_what_the_window_holds() {
     let prefs = crate::prefs::Prefs::default();
     let labels = |kind| {
-        crate::actions::menus(&[], &prefs, kind, None, false)
+        crate::actions::menus(&[], &prefs, kind, &crate::theme::Look::default(), false)
             .into_iter()
             .flat_map(|m| m.items)
             .filter_map(|i| match i {
@@ -1508,7 +1508,7 @@ fn cut_2_moves_across_chapters() {
 }
 
 fn theme_of(d: &TempDir) -> Option<String> {
-    settings_of(d).and_then(|s| s.theme)
+    settings_of(d).and_then(|s| s.look.theme)
 }
 
 fn dark_paper(id: &str) -> u32 {
@@ -1517,7 +1517,8 @@ fn dark_paper(id: &str) -> u32 {
 
 /// View → Theme's items in a project window: (label, ticked).
 fn theme_menu(prefs: &crate::prefs::Prefs, own: Option<&str>) -> Vec<(String, bool)> {
-    crate::actions::menus(&[], prefs, Some(Kind::Book), own, false)
+    let look = crate::theme::Look { writing: own.map(Into::into), ..Default::default() };
+    crate::actions::menus(&[], prefs, Some(Kind::Book), &look, false)
         .into_iter()
         .flat_map(|m| m.items)
         .find_map(|i| match i {
@@ -1587,7 +1588,7 @@ fn view_theme_in_a_project_ticks_its_own() {
     let items = theme_menu(&prefs, Some("aurora"));
     assert_eq!(items.iter().filter(|(_, on)| *on).map(|(l, _)| l.as_str()).collect::<Vec<_>>(), ["Aurora"]);
     assert!(theme_menu(&prefs, Some("gone"))[0].1, "a theme that is gone reads as Default");
-    let single = crate::actions::menus(&[], &prefs, None, None, false);
+    let single = crate::actions::menus(&[], &prefs, None, &crate::theme::Look::default(), false);
     let names: Vec<String> = single
         .into_iter()
         .flat_map(|m| m.items)
@@ -1619,7 +1620,7 @@ fn a_plain_folder_keeps_its_theme_on_this_computer() {
     assert_eq!(crate::theme::palette().bg, dark_paper("aurora"));
     drop(ui);
     let ui = Ui::open_folder(&d.0);
-    assert_eq!(ui.read(|ws, _| ws.project_theme()).as_deref(), Some("aurora"), "and reopens with it");
+    assert_eq!(ui.read(|ws, _| ws.project_look().writing).as_deref(), Some("aurora"), "and reopens with it");
     assert_eq!(crate::theme::palette().bg, dark_paper("aurora"));
 }
 
@@ -1664,6 +1665,111 @@ fn an_outside_edit_of_the_theme_is_picked_up() {
     std::fs::write(d.0.join(".dostoevsky"), "kind = \"book\"\nnotes = \"notes\"\ntheme = \"petersburg\"\n").unwrap();
     ui.win.update(|ws, _, cx| ws.rescan(cx));
     ui.draw();
-    assert_eq!(ui.read(|ws, _| ws.project_theme()).as_deref(), Some("petersburg"));
+    assert_eq!(ui.read(|ws, _| ws.project_look().writing).as_deref(), Some("petersburg"));
     assert_eq!(crate::theme::palette().bg, dark_paper("petersburg"));
+}
+
+fn look_of(d: &TempDir) -> crate::theme::Look {
+    settings_of(d).map(|s| s.look.look()).unwrap_or_default()
+}
+
+/// dsky-ade6: a project picks a theme for each mode, under the same Writing / Editing segment; its
+/// Default for editing follows what General does for editing.
+#[test]
+fn a_project_has_a_theme_for_each_mode() {
+    let d = book();
+    let mut ui = Ui::open_folder(&d.0);
+    ui.set_prefs(|p| {
+        p.appearance = crate::prefs::Appearance::Dark;
+        p.effects = crate::prefs::Effects::Off;
+    });
+    ui.click_id("project-title");
+    ui.click_id("project-theme-petersburg");
+    ui.click_id(("project-theme-mode", 1usize));
+    assert_eq!(ui.element("project-theme-default").selected(), Some(true));
+    ui.click_id("project-theme-manuscript");
+    assert_eq!(look_of(&d), crate::theme::Look { writing: Some("petersburg".into()), editing: Some("manuscript".into()), appearance: None });
+    let text = std::fs::read_to_string(d.0.join(".dostoevsky")).unwrap();
+    assert!(text.contains("theme = \"petersburg\"") && text.contains("editing_theme = \"manuscript\""), "{text}");
+    assert_eq!(ui.read(|_, cx| crate::prefs::Prefs::get(cx).editing_theme.clone()), None, "General is untouched");
+
+    ui.keys("escape");
+    assert_eq!(crate::theme::palette().bg, dark_paper("petersburg"));
+    ui.action(crate::actions::EditingMode);
+    assert_eq!(crate::theme::palette().bg, dark_paper("manuscript"));
+    // In editing, View → Theme sets the project's editing theme; Default follows General again.
+    ui.action(SelectTheme { id: String::new() });
+    assert_eq!(look_of(&d).editing, None);
+    assert_eq!(crate::theme::palette().bg, dark_paper("petersburg"), "editing then wears the project's writing theme");
+    ui.set_prefs(|p| p.editing_theme = Some("aurora".into()));
+    assert_eq!(crate::theme::palette().bg, dark_paper("aurora"), "unless General has an editing theme");
+}
+
+/// dsky-ade6: a project's own appearance picks the half for its windows, kept with its other settings;
+/// View → Appearance and ⌃⌘L set it there, and Default follows General.
+#[test]
+fn a_project_has_an_appearance_of_its_own() {
+    let d = book();
+    let mut ui = Ui::open_folder(&d.0);
+    ui.set_prefs(|p| p.appearance = crate::prefs::Appearance::Dark);
+    ui.click_id("project-title");
+    assert_eq!(ui.element(("project-appearance", 0usize)).selected(), Some(true), "Default until chosen");
+    ui.click_id(("project-appearance", 2usize));
+    assert_eq!(look_of(&d).appearance, Some(crate::prefs::Appearance::Light));
+    assert!(std::fs::read_to_string(d.0.join(".dostoevsky")).unwrap().contains("appearance = \"light\""));
+    assert_eq!(ui.read(|_, cx| crate::prefs::Prefs::get(cx).appearance), crate::prefs::Appearance::Dark, "General is untouched");
+    assert!(crate::theme::is_light());
+    assert_eq!(crate::theme::palette().bg, crate::theme::builtin("dostoevsky").unwrap().light.paper.0);
+
+    ui.keys("escape");
+    ui.action(crate::actions::ToggleAppearance);
+    assert_eq!(look_of(&d).appearance, Some(crate::prefs::Appearance::Dark), "⌃⌘L flips the project's");
+    assert!(!crate::theme::is_light());
+    ui.action(crate::actions::AppearanceDefault);
+    assert_eq!(look_of(&d).appearance, None);
+    assert!(!std::fs::read_to_string(d.0.join(".dostoevsky")).unwrap().contains("appearance"));
+
+    // A window with no project keeps General's half beside it.
+    ui.action(crate::actions::AppearanceLight);
+    let options = gpui_kit::WindowOptions {
+        window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(0.)), gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(600.))))),
+        ..Default::default()
+    };
+    let mut other = ui.app.open_window_with_options(options, |window, cx| {
+        crate::workspace::Workspace::new(crate::model::DocModel::new(doc_model::Document::new()), window, cx)
+    });
+    other.draw();
+    assert!(!crate::theme::is_light(), "a window with no project is General's: dark");
+    ui.draw();
+    assert!(crate::theme::is_light());
+}
+
+/// dsky-ade6: the menus offer the project's appearance with Default first, and tick it.
+#[test]
+fn view_appearance_in_a_project_ticks_its_own() {
+    let prefs = crate::prefs::Prefs { appearance: crate::prefs::Appearance::Dark, ..crate::prefs::Prefs::default() };
+    let items = |look: &crate::theme::Look, project: Option<Kind>| -> Vec<(String, bool)> {
+        crate::actions::menus(&[], &prefs, project, look, false)
+            .into_iter()
+            .flat_map(|m| m.items)
+            .find_map(|i| match i {
+                gpui_kit::MenuItem::Submenu(m) if m.name.as_ref() == "Appearance" => Some(m.items),
+                _ => None,
+            })
+            .unwrap()
+            .into_iter()
+            .filter_map(|i| match i {
+                gpui_kit::MenuItem::Action { name, checked, .. } => Some((name.to_string(), checked)),
+                _ => None,
+            })
+            .collect()
+    };
+    let own = crate::theme::Look { appearance: Some(crate::prefs::Appearance::Light), ..Default::default() };
+    let in_book = items(&own, Some(Kind::Book));
+    assert_eq!(in_book[0], ("Default (Dark)".to_string(), false));
+    assert_eq!(in_book.iter().filter(|(_, on)| *on).map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["Light"]);
+    assert!(items(&crate::theme::Look::default(), Some(Kind::Book))[0].1, "Default ticked until chosen");
+    let plain = items(&own, None);
+    assert!(!plain.iter().any(|(n, _)| n.starts_with("Default")), "no Default without a project");
+    assert_eq!(plain.iter().filter(|(_, on)| *on).map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["Dark"]);
 }

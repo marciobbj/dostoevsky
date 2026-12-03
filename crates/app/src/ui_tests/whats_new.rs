@@ -88,7 +88,7 @@ fn help_shows_it_again() {
     let mut ui = launched(Some("1.2.0"), false);
     assert!(card(&mut ui).is_none());
     let p = Prefs::default();
-    let help = crate::actions::menus(&[], &p, None, None, false).into_iter().find(|m| m.name.as_ref() == "Help").unwrap();
+    let help = crate::actions::menus(&[], &p, None, &crate::theme::Look::default(), false).into_iter().find(|m| m.name.as_ref() == "Help").unwrap();
     let names: Vec<String> = help
         .items
         .into_iter()

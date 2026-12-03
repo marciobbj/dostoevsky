@@ -65,7 +65,7 @@ fn win_19_trying_things_edits_the_copy() {
 fn win_19_in_the_help_menu() {
     crate::whats_new::pretend_version(Some("1.1.0"));
     let p = crate::prefs::Prefs::default();
-    let help = crate::actions::menus(&[], &p, None, None, false).into_iter().find(|m| m.name.as_ref() == "Help").unwrap();
+    let help = crate::actions::menus(&[], &p, None, &crate::theme::Look::default(), false).into_iter().find(|m| m.name.as_ref() == "Help").unwrap();
     let names: Vec<String> = help
         .items
         .into_iter()

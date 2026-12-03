@@ -170,11 +170,11 @@ pub fn open_model(model: DocModel, cx: &mut App) -> Option<AnyWindowHandle> {
     }
 }
 
-/// What the front window shows, for the menus: its project's kind, its project's own theme and its mode.
+/// What the front window shows, for the menus: its project's kind, its project's own look and its mode.
 #[derive(Default, Clone, PartialEq)]
 struct FrontWindow {
     kind: Option<project::Kind>,
-    theme: Option<String>,
+    look: theme::Look,
     editing: bool,
 }
 
@@ -182,7 +182,7 @@ impl Global for FrontWindow {}
 
 pub fn refresh_menus(cx: &mut App) {
     let front = cx.try_global::<FrontWindow>().cloned().unwrap_or_default();
-    cx.set_menus(menus(&files::recent(), Prefs::get(cx), front.kind, front.theme.as_deref(), front.editing));
+    cx.set_menus(menus(&files::recent(), Prefs::get(cx), front.kind, &front.look, front.editing));
 }
 
 fn set_front(change: impl FnOnce(&mut FrontWindow), cx: &mut App) {
@@ -195,19 +195,19 @@ fn set_front(change: impl FnOnce(&mut FrontWindow), cx: &mut App) {
     }
 }
 
-/// The front window's project: its kind and its theme of its own (dsky-m2x6).
-pub fn set_front_project(kind: Option<project::Kind>, theme: Option<String>, cx: &mut App) {
+/// The front window's project: its kind and its look of its own (dsky-m2x6, dsky-ade6).
+pub fn set_front_project(kind: Option<project::Kind>, look: theme::Look, cx: &mut App) {
     set_front(
         |f| {
             f.kind = kind;
-            f.theme = theme;
+            f.look = look;
         },
         cx,
     );
 }
 
-pub fn set_front_window(kind: Option<project::Kind>, theme: Option<String>, editing: bool, cx: &mut App) {
-    set_front(|f| *f = FrontWindow { kind, theme, editing }, cx);
+pub fn set_front_window(kind: Option<project::Kind>, look: theme::Look, editing: bool, cx: &mut App) {
+    set_front(|f| *f = FrontWindow { kind, look, editing }, cx);
 }
 
 /// View checks Writing or Editing for the front window.
@@ -484,6 +484,14 @@ fn watch_keymap(cx: &mut App) {
 }
 
 /// The front window's workspace, or any, for actions the menu bar sends with nothing focused.
+/// With no window to say otherwise, General's; a window handles these itself (`Workspace::set_appearance`).
+fn set_appearance(to: Option<prefs::Appearance>, toggle: bool, cx: &mut App) {
+    let to = if toggle { Some(if theme::window_is_light(&theme::Look::default()) { prefs::Appearance::Dark } else { prefs::Appearance::Light }) } else { to };
+    if let Some(to) = to {
+        crate::sheets::set_prefs(cx, |p| p.appearance = to);
+    }
+}
+
 fn in_active_workspace(cx: &mut App, f: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>)) {
     let all = workspaces(cx);
     let active = cx.active_window();
@@ -541,13 +549,11 @@ fn register_actions(cx: &mut App) {
     app_action(cx, |_: &ToggleHyphenation, cx| crate::sheets::set_prefs(cx, |p| p.hyphenation = !p.hyphenation));
     app_action(cx, |_: &ParagraphsSpaced, cx| crate::sheets::set_prefs(cx, |p| p.paragraphs = prefs::ParagraphLook::Spaced));
     app_action(cx, |_: &ParagraphsIndented, cx| crate::sheets::set_prefs(cx, |p| p.paragraphs = prefs::ParagraphLook::Indented));
-    app_action(cx, |_: &AppearanceDark, cx| crate::sheets::set_prefs(cx, |p| p.appearance = prefs::Appearance::Dark));
-    app_action(cx, |_: &AppearanceLight, cx| crate::sheets::set_prefs(cx, |p| p.appearance = prefs::Appearance::Light));
-    app_action(cx, |_: &AppearanceSystem, cx| crate::sheets::set_prefs(cx, |p| p.appearance = prefs::Appearance::System));
-    app_action(cx, |_: &ToggleAppearance, cx| {
-        let to = if theme::is_light() { prefs::Appearance::Dark } else { prefs::Appearance::Light };
-        crate::sheets::set_prefs(cx, |p| p.appearance = to);
-    });
+    app_action(cx, |_: &AppearanceDark, cx| set_appearance(Some(prefs::Appearance::Dark), false, cx));
+    app_action(cx, |_: &AppearanceLight, cx| set_appearance(Some(prefs::Appearance::Light), false, cx));
+    app_action(cx, |_: &AppearanceSystem, cx| set_appearance(Some(prefs::Appearance::System), false, cx));
+    app_action(cx, |_: &AppearanceDefault, cx| set_appearance(None, false, cx));
+    app_action(cx, |_: &ToggleAppearance, cx| set_appearance(None, true, cx));
     // The same four sizes Preferences → Page offers (dsky-nke1.1); ⌘0 is the default, 19.
     app_action(cx, |_: &TextBigger, cx| crate::sheets::set_prefs(cx, |p| {
         p.step_text_size(1);

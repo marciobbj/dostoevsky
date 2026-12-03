@@ -7,6 +7,7 @@ use l10n::{tr, trn};
 
 use crate::actions::*;
 use crate::files;
+use crate::prefs::Appearance;
 use crate::project::{self, Kind, Rename, Settings};
 use crate::sheets::{row, PrefSection, Sheet};
 use crate::theme::{self, c, ca};
@@ -259,7 +260,7 @@ impl FirstOpen {
     }
 
     fn settings(&self) -> Settings {
-        Settings { kind: self.kind, notes: self.notes.clone(), title: None, author: None, date: None, theme: None }
+        Settings { kind: self.kind, notes: self.notes.clone(), title: None, author: None, date: None, look: Default::default() }
     }
 
     fn reason(&self) -> String {
@@ -403,10 +404,47 @@ impl Workspace {
         let name = project::spoken(&project::folder_name(&p.tree.root));
         let s = p.tree.settings();
         let folders = project::notes_candidates(&p.tree.root, p.tree.kind);
-        // A theme of its own (dsky-m2x6); one that is gone reads as Default.
-        let own = p.theme.clone().filter(|id| theme::find(id).is_some());
-        let follows = own.is_none();
+        // A look of its own (dsky-m2x6, dsky-ade6): a theme for each mode, an appearance; a theme that is
+        // gone reads as Default.
+        let look = p.look.clone();
+        let editing = self.theme_tab_editing;
+        let follows = (if editing { &look.editing } else { &look.writing }).as_deref().is_none_or(|id| theme::find(id).is_none());
         let prefs = crate::prefs::Prefs::get(cx).clone();
+        let appearances = div()
+            .flex()
+            .flex_wrap()
+            .rounded_md()
+            .border_1()
+            .border_color(c(theme::line()))
+            .overflow_hidden()
+            .children(
+                [(None, tr!("Default").to_string()), (Some(Appearance::Dark), tr!("Dark").to_string()), (Some(Appearance::Light), tr!("Light").to_string()), (Some(Appearance::System), crate::os_text::match_system().to_string())]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (a, label))| {
+                        let on = look.appearance == a;
+                        div()
+                            .id(("project-appearance", i))
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .px_3()
+                            .py_1()
+                            .cursor_pointer()
+                            .when(i > 0, |d| d.border_l_1().border_color(c(theme::line())))
+                            .when(on, |d| d.bg(ca(theme::accent(), 0.22)).text_color(c(theme::text())))
+                            .when(!on, |d| d.text_color(c(theme::muted())).hover(|d| d.text_color(c(theme::text_2()))))
+                            .role(Role::RadioButton)
+                            .aria_label(SharedString::from(label.clone()))
+                            .aria_selected(on)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.set_project_look(|l| l.appearance = a, cx);
+                            }))
+                            .children(a.map(crate::sheets::swatch))
+                            .child(label)
+                            .test_support()
+                    }),
+            );
         let in_folder = project::keeps_settings_file(&p.tree.root, &s);
         let notes = s.notes.clone();
         let kinds = div()
@@ -432,7 +470,7 @@ impl Workspace {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let Some(root) = this.project_root().map(Path::to_path_buf) else { return };
                         let notes = notes.clone().or_else(|| project::notes_guess(&root, k));
-                        this.apply_settings(Settings { kind: k, notes, title: None, author: None, date: None, theme: None }, cx);
+                        this.apply_settings(Settings { kind: k, notes, title: None, author: None, date: None, look: Default::default() }, cx);
                     }))
                     .child(kind_title(k))
                     .test_support()
@@ -448,14 +486,14 @@ impl Workspace {
                 let pick = n.clone();
                 chip(("settings-notes", i), on, shown)
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.apply_settings(Settings { kind, notes: Some(pick.clone()), title: None, author: None, date: None, theme: None }, cx);
+                        this.apply_settings(Settings { kind, notes: Some(pick.clone()), title: None, author: None, date: None, look: Default::default() }, cx);
                     }))
                     .test_support()
             }))
             .child(
                 chip(("settings-notes", 99), s.notes.is_none(), tr!("none"))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.apply_settings(Settings { kind, notes: None, title: None, author: None, date: None, theme: None }, cx);
+                        this.apply_settings(Settings { kind, notes: None, title: None, author: None, date: None, look: Default::default() }, cx);
                     }))
                     .test_support(),
             );
@@ -468,7 +506,7 @@ impl Workspace {
                 let notes = notes.clone();
                 chip(("settings-date", i), d == on, today.heading(d).unwrap_or_else(|| l10n::trc!("date heading", "none").into()))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.apply_settings(Settings { kind, notes: notes.clone(), title: None, author: None, date: Some(d), theme: None }, cx);
+                        this.apply_settings(Settings { kind, notes: notes.clone(), title: None, author: None, date: Some(d), look: Default::default() }, cx);
                     }))
                     .test_support()
             }))
@@ -481,7 +519,12 @@ impl Workspace {
         .chain((kind != Kind::Folder).then(|| row(tr!("Notes folder"), None, chips).into_any_element()))
         .chain(dates.map(|d| row(tr!("Date at the top"), Some(tr!("of each new day")), d).into_any_element()))
         .chain([
-            row(tr!("Theme"), Some(if follows { tr!("follows General") } else { tr!("this project only") }), crate::theme_ui::project_tiles(own.as_deref(), &prefs, cx)).into_any_element(),
+            row(tr!("Appearance"), Some(if look.appearance.is_none() { tr!("follows General") } else { tr!("this project only") }), appearances).into_any_element(),
+            row(tr!("Theme"), Some(if follows { tr!("follows General") } else { tr!("this project only") }), {
+                let tiles = crate::theme_ui::project_tiles(&look, editing, &prefs, cx);
+                crate::theme_ui::with_segment("project-theme-mode", editing, tiles, cx)
+            })
+            .into_any_element(),
             div()
                 .pt_3()
                 .text_size(px(11.))
@@ -619,7 +662,7 @@ impl Workspace {
             let n = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             return Err(Error::other(tr!("There’s already a folder called “{name}” there", name = n)));
         }
-        let s = Settings { kind, notes: notes.then(|| "notes".to_string()), title: None, author: None, date: None, theme: None };
+        let s = Settings { kind, notes: notes.then(|| "notes".to_string()), title: None, author: None, date: None, look: Default::default() };
         let made = (|| -> std::io::Result<()> {
             std::fs::create_dir_all(root)?;
             if notes {

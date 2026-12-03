@@ -83,6 +83,16 @@ pub struct Workspace {
     /// When the window last went into editing, and a count so each pulse is an animation of its
     /// own.
     pub(crate) mode_pulse: Option<(Instant, usize)>,
+    /// What the last frame was drawn in: the mode, and the halves shown (dsky-ade6).
+    drawn_look: Option<(bool, (theme::Palette, theme::Palette))>,
+    /// A mode switch fading from the halves shown then.
+    mode_fade: Option<(Instant, (theme::Palette, theme::Palette))>,
+    /// Handed to AppKit last: `None` follows the app's.
+    native_light: Option<Option<bool>>,
+    /// The Mac's appearance, asked now and then while this window matches it and the app doesn't.
+    system_watch: Option<Task<()>>,
+    /// Which mode's theme Preferences' Theme rows set (dsky-ade6); the window's when they open.
+    pub(crate) theme_tab_editing: bool,
     /// For code that has only the workspace (AI consent).
     pub(crate) window: AnyWindowHandle,
     /// The App Store build's first launch: the last item, until the writer allows it.
@@ -120,10 +130,11 @@ impl Workspace {
             cx.notify();
         }));
         subs.push(cx.observe_global::<crate::prefs::Prefs>(|this, cx| this.lab_on_prefs_change(cx)));
-        subs.push(cx.observe_window_appearance(window, |_, window, cx| theme::apply_for(window.appearance(), cx)));
+        // The app's appearance, not this window's: a project can give a window one of its own.
+        subs.push(cx.observe_window_appearance(window, |_, _, cx| theme::apply_for(cx.window_appearance(), cx)));
         subs.push(cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
-                crate::set_front_window(this.project_kind(), this.project_theme(), this.model.read(cx).layer, cx);
+                crate::set_front_window(this.project_kind(), this.project_look(), this.model.read(cx).layer, cx);
                 #[cfg(not(target_os = "macos"))]
                 crate::note_front_window(window.window_handle(), cx);
             } else {
@@ -190,6 +201,11 @@ impl Workspace {
             ideas: None,
             lab: crate::lab::Lab::new(cx),
             mode_pulse: None,
+            drawn_look: None,
+            mode_fade: None,
+            native_light: None,
+            system_watch: None,
+            theme_tab_editing: false,
             window: window.window_handle(),
             waiting: None,
             _tasks: Vec::new(),
@@ -1739,10 +1755,77 @@ pub fn icon_button(id: &'static str, label: impl IntoElement, underline: bool) -
         })
 }
 
+/// How long the window takes to change looks when the mode switches (dsky-ade6).
+const MODE_FADE: Duration = Duration::from_millis(180);
+
+impl Workspace {
+    /// This window's look for the frame: its mode's theme (its project's own, else Preferences'), in its
+    /// project's appearance or General's. A mode switch fades from one to the other over `MODE_FADE`,
+    /// unless motion is off; then it is one step.
+    fn begin_look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let editing = self.model.read(cx).layer;
+        let look = self.project_look();
+        theme::begin_window(&look, editing);
+        let target = theme::resolved();
+        let motion = crate::prefs::Prefs::get(cx).motion() != crate::prefs::Effects::Off;
+        if let Some((was_editing, shown)) = self.drawn_look {
+            if was_editing != editing && shown != target && motion {
+                self.mode_fade = Some((Instant::now(), shown));
+            }
+        }
+        let mut shown = target;
+        if let Some((started, from)) = self.mode_fade {
+            let k = started.elapsed().as_secs_f32() / MODE_FADE.as_secs_f32();
+            if k >= 1. || !motion {
+                self.mode_fade = None;
+            } else {
+                let k = 1. - (1. - k) * (1. - k);
+                shown = (from.0.mix(&target.0, k), from.1.mix(&target.1, k));
+                theme::set_resolved(shown);
+                window.request_animation_frame();
+            }
+        }
+        self.drawn_look = Some((editing, shown));
+
+        // AppKit draws the window's blur and its sheets: they take the window's half when its project
+        // chose one; otherwise the app's, which is General's.
+        let general = crate::prefs::Prefs::get(cx).appearance;
+        let native = match look.appearance {
+            None => None,
+            Some(crate::prefs::Appearance::System) if general == crate::prefs::Appearance::System => None,
+            Some(_) => Some(theme::is_light()),
+        };
+        if self.native_light != Some(native) {
+            self.native_light = Some(native);
+            // Not from inside the draw: AppKit tells the window at once, and the window is busy.
+            cx.defer_in(window, move |_, window, _| crate::platform::set_native_appearance(window, native));
+        }
+        // A project that matches macOS in an app pinned to dark or light: AppKit says nothing when
+        // macOS changes, so it is asked every few seconds while such a window is open.
+        let watch = cfg!(target_os = "macos") && look.appearance == Some(crate::prefs::Appearance::System) && general != crate::prefs::Appearance::System;
+        if watch != self.system_watch.is_some() {
+            self.system_watch = watch.then(|| {
+                cx.spawn(async move |this, cx| loop {
+                    cx.background_executor().timer(Duration::from_secs(3)).await;
+                    if this.upgrade().is_none() {
+                        break;
+                    }
+                    cx.update(|cx| {
+                        if crate::platform::system_is_light(crate::prefs::Prefs::get(cx).appearance, cx.window_appearance()) != theme::system_light() {
+                            theme::apply(cx);
+                            cx.refresh_windows();
+                        }
+                    });
+                })
+            });
+        }
+    }
+}
+
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Before any colour is read: this window's palette, its project's own theme or Preferences' (dsky-m2x6).
-        theme::begin_window(self.project.as_ref().and_then(|p| p.theme.as_deref()));
+        // Before any colour is read: this window's palette (dsky-m2x6, dsky-ade6).
+        self.begin_look(window, cx);
         log_first_frame(window);
         if self.pending_disk.is_some() {
             self.resolve_disk_change(window, cx);
@@ -1887,6 +1970,11 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::show_preferences))
             .on_action(cx.listener(Self::create_theme_sheet))
             .on_action(cx.listener(Self::select_theme))
+            .on_action(cx.listener(|this, _: &AppearanceDark, _, cx| this.set_appearance(Some(crate::prefs::Appearance::Dark), false, cx)))
+            .on_action(cx.listener(|this, _: &AppearanceLight, _, cx| this.set_appearance(Some(crate::prefs::Appearance::Light), false, cx)))
+            .on_action(cx.listener(|this, _: &AppearanceSystem, _, cx| this.set_appearance(Some(crate::prefs::Appearance::System), false, cx)))
+            .on_action(cx.listener(|this, _: &AppearanceDefault, _, cx| this.set_appearance(None, false, cx)))
+            .on_action(cx.listener(|this, _: &ToggleAppearance, _, cx| this.set_appearance(None, true, cx)))
             .on_action(cx.listener(Self::copy_final_markdown))
             .on_action(cx.listener(Self::export))
             .on_action(cx.listener(Self::print))

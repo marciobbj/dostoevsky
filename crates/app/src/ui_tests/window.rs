@@ -197,7 +197,7 @@ fn win_4_mode_keys_pick_and_flip() {
 #[test]
 fn win_4_view_menu_checks_the_mode() {
     let view = |editing: bool| {
-        let menus = crate::actions::menus(&[], &crate::prefs::Prefs::default(), None, None, editing);
+        let menus = crate::actions::menus(&[], &crate::prefs::Prefs::default(), None, &crate::theme::Look::default(), editing);
         let view = menus.into_iter().find(|m| m.name.as_ref() == "View").expect("a View menu");
         view.items
             .into_iter()
@@ -327,7 +327,7 @@ fn win_10_full_screen_and_tabs() {
 #[test]
 fn win_11_menus_cover_every_command() {
     // In a book, which is when the sheet's project commands apply.
-    let menus = crate::actions::menus(&[], &crate::prefs::Prefs::default(), Some(crate::project::Kind::Book), None, false);
+    let menus = crate::actions::menus(&[], &crate::prefs::Prefs::default(), Some(crate::project::Kind::Book), &crate::theme::Look::default(), false);
     let names: Vec<String> = menus.iter().map(|m| m.name.to_string()).collect();
     let want: &[&str] = if cfg!(target_os = "macos") { &["Dostoevsky", "File", "Edit", "Alternatives", "View", "Window", "Help"] } else { &["File", "Edit", "Alternatives", "View", "Help"] };
     assert_eq!(names, want, "the menus, in order");

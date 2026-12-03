@@ -3,6 +3,14 @@
 A Dostoevsky theme is a **pair**: a light half and a dark half. The Theme row in Preferences →
 General (or View → Theme) picks the theme; the Appearance setting right above it (Dark, Light,
 Match macOS, ⌃⌘L) picks which half shows. Each tile shows both halves, split by a slant.
+
+Writing and editing can each have a theme: the Writing / Editing switch over the tiles picks which
+one they set, and opens on the mode the window is in. Editing starts as *Same as Writing*, so
+nothing changes until it's chosen (`"editing_theme"` in preferences; absent or `null` is the same
+as writing). Switching modes re-skins the window with a 180 ms crossfade (instant with Effects Off
+or Reduce Motion), colours only: the text never moves. View → Theme sets the theme for the mode
+the window is in; in editing it starts with *Same as Writing*. Each window wears its own mode's
+theme. Deleting the theme editing uses puts editing back to Same as Writing.
 Implemented in `crates/app/src/theme.rs` (files, derivation), `theme_ui.rs` (the Theme row and
 the New / Edit theme sheet) and `theme_import.rs` (reading Dostoevsky and VS Code files).
 
@@ -26,14 +34,17 @@ keeps only its three seeds per half, so the editor's seeds move every derived co
 copy therefore looks close to, not exactly like, the original). Preferences saved before themes
 existed read as `"theme": "dostoevsky"`, so nothing changes for them.
 
-## A theme for one project
+## A look for one project
 
-A project can have a theme of its own: Preferences → Project → Theme, or View → Theme while its
-window is in front. *Default* follows the theme in General. Only that project's window changes;
-Appearance still picks the half for every window. A book or journal keeps the choice in its
-`.dostoevsky` (`theme = "manuscript"`), so it travels with the folder; a plain folder keeps it on
-this computer, as it keeps its type. A theme that isn't there (deleted, or made on another Mac)
-reads as Default until the project chooses again. Themes are made and edited in General.
+A project can have a theme of its own for each mode and an appearance of its own: Preferences →
+Project → Appearance (Default, Dark, Light, Match macOS) and Theme (the same Writing / Editing
+switch, with *Default* first), or View → Theme, View → Appearance and ⌃⌘L while its window is in
+front. *Default* follows General: for editing, that is General's editing theme if it has one, else
+the project's own writing theme. Only that project's windows change. A book or journal keeps the
+choices in its `.dostoevsky` (`theme = "manuscript"`, `editing_theme = "aurora"`,
+`appearance = "light"`), so they travel with the folder; a plain folder keeps them on this
+computer, as it keeps its type. A theme that isn't there (deleted, or made on another Mac) reads
+as Default until the project chooses again. Themes are made and edited in General.
 
 ## File format
 

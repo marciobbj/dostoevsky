@@ -164,7 +164,7 @@ cx.bind_keys([
 
 ### Projects (`project.rs`, `project_ui.rs`)
 
-- **The type is chosen, then saved** (PROJ-14). `project::open` reads `.dostoevsky` (a few `key = "value"` lines: `kind`, `notes`, and `title`, `author`, `date`, `theme`, which leave the tree alone), or for a plain folder the `kind`/`notes` in its `ProjectMemory`; with neither, `scan_as(root, None)` guesses from the names (`detect`, `guess_notes`) and `Tree::chosen` is false, which makes the window ask once. `apply_settings` is the one way a choice lands: it writes the file (books, journals, or any folder that already has one) and rescans with the new `Settings`. `rescan` keeps a choice that lives only in memory by reusing `tree.settings()`. Choosing never renames; only Move to Notes, Add to the Book and the first-open “move them” do, through `apply_renames`, so they're undoable and backups follow.
+- **The type is chosen, then saved** (PROJ-14). `project::open` reads `.dostoevsky` (a few `key = "value"` lines: `kind`, `notes`, and `title`, `author`, `date`, `theme`, `editing_theme`, `appearance`, which leave the tree alone), or for a plain folder the `kind`/`notes` in its `ProjectMemory`; with neither, `scan_as(root, None)` guesses from the names (`detect`, `guess_notes`) and `Tree::chosen` is false, which makes the window ask once. `apply_settings` is the one way a choice lands: it writes the file (books, journals, or any folder that already has one) and rescans with the new `Settings`. `rescan` keeps a choice that lives only in memory by reusing `tree.settings()`. Choosing never renames; only Move to Notes, Add to the Book and the first-open “move them” do, through `apply_renames`, so they're undoable and backups follow.
 - **A journal's new day starts with its date** (PROJ-6). `date` in `.dostoevsky` (`long`, the default when absent; `short`, `iso`, `none`) is read when a page is installed (`quiet_journal_page`, `project::date_heading`): a dated file that doesn't exist yet gets `# <Day::heading>\n\n` immediately, as an undo step of its own, with the caret after it. Typing is the next undo step, so ⌘Z takes the typing first and the date next; normal save and autosave write the new file. The forms are whole-phrase catalog keys, one per month. A day's list row skips a first line that is its own date in any form (`Day::is_heading`). Settings left `date: None` keep what the file says, like title and author.
 - **Three kinds of file in a tree:** `main` (chapters or days), `notes` (everything under `notes_dir`) and `loose` (the rest, listed as *not in the book*). `all()` covers the three, so find, word counts and `entry()` see every file; `in_order()` is `main` only, which is what the whole-book text and ⌘[ ⌘] read. A plain folder is only a tree: `scan_as` drops its `notes`, and turning it into a book or journal guesses one again (`notes_guess`), every file is `main`, and each of its folders gets a "+ new file" line; a drop moves a file between its folders and never renumbers. A book's or journal's notes are a second tree with a line in each folder (and one while folded). Dragging across is Move to Notes / Add to the Book: `Workspace::planned_drop` is the one place that says what a drop does, and `set_drop` draws a drop line only where it would change something.
 - **The panel is the Drawer, its pieces are scraps, ⌘⇧X is Put in the Drawer (UI words, 2026-11-09).** Code (`overflow.rs`, `StashToOverflow`, `ToggleOverflow`, element ids `overflow*`), FILE-FORMAT (`dostoevsky:overflow`) and `doc.notes()` keep the old names, so users' keymaps and files keep working; “note” on screen means a file in the notes folder.
@@ -549,14 +549,36 @@ Full reference, file format and VS Code mapping: [THEMES.md](THEMES.md).
   theme search: the app makes no request for themes.
 - **Menus:** View → Theme lists built-ins and the writer's themes with the current one ticked,
   then New Theme…. `set_prefs` rebuilds the menus when `theme` changes.
-- **A theme for one project** (PROJ-15, dsky-m2x6). `theme = "<id>"` in `.dostoevsky` (a plain
-  folder: `ProjectMemory::theme`, as its type), read by `project::theme` into `ProjectWindow::theme`.
-  `apply_for` resolves `prefs.theme` into `BASE` as well as `RESOLVED`; **a window's draw begins with
-  `theme::begin_window`** (`Workspace::render`, `About::render`), which puts the project's pair, or
-  `BASE`, into `RESOLVED`. GPUI draws one window at a time on the main thread, so every colour read
-  in that draw (child views, canvases, drags) is the window's own; nothing may keep a colour across
-  draws. `theme::pair` memoises a theme's halves until `reload`. A theme that is gone reads as the
-  preference's (`effective`), and its line stays until the project chooses again. Preferences →
-  Project has the tiles with a Default tile first (`theme_ui::project_tiles`); General notes when the
-  window's project has its own. In a project window View → Theme sets the project's
-  (`select_theme`; Default sends an empty id), and `FrontWindow::theme` ticks it.
+- **A window's look** (PROJ-15, dsky-m2x6, dsky-ade6). `theme::Look { writing, editing, appearance }`
+  is what a project chooses, each `None` following General; a window with no project wears
+  `Look::default()`. `apply_for` keeps General's side (`prefs.theme`, `prefs.editing_theme`,
+  `prefs.appearance`, whether the system is light) in the thread-local `GENERAL`; **a window's draw
+  begins with `theme::begin_window(look, editing)`** (`Workspace::render` via `begin_look`,
+  `About::render`), which resolves the mode's theme (`theme::resolve`: the project's for that mode,
+  else General's, and editing that chose nothing wears writing's) into `RESOLVED` and the window's
+  half into `LIGHT_ON`. GPUI draws one window at a time on the main thread, so every colour read in
+  that draw (child views, canvases, drags) is the window's own; nothing may keep a colour across
+  draws. `theme::pair` memoises a theme's halves until `reload`. A theme that is gone counts as none,
+  and its line stays until the project chooses again.
+- **Mode switch** (dsky-ade6): `begin_look` notes the mode and halves each frame drew; when the mode
+  changes it fades from the halves last shown to the new ones over `MODE_FADE` (180 ms, ease-out,
+  `Palette::mix` per token in sRGB), asking for the next frame meanwhile; never with
+  `Prefs::motion() == Off`. Colours are part of the page's shaped-line cache key, so each fade frame
+  re-lays the visible lines, as Zen's fade does; `ui_tests/perf.rs` holds it to the 8 ms frame
+  budget at 20k words.
+- **Project settings:** `.dostoevsky` has `theme`, `editing_theme` and `appearance` lines
+  (`project::LookLines`; a plain folder keeps the same in `ProjectMemory`), read by `project::look`
+  into `ProjectWindow::look` and written by `Workspace::set_project_look`. Preferences → Project has
+  an Appearance row (Default first) and the Theme tiles with Default first
+  (`theme_ui::project_tiles`), under the same Writing / Editing segment as General's
+  (`Workspace::theme_tab_editing`, set from the window's mode when Preferences opens). General notes
+  when the window's project has its own theme for the segment's mode. In a project window View →
+  Theme and View → Appearance / ⌃⌘L set the project's (`select_theme`, `Workspace::set_appearance`;
+  Default sends an empty id / `AppearanceDefault`), and `FrontWindow::look` ticks them.
+- **A window's own appearance:** the app's appearance is still forced from General
+  (`set_window_appearance`, so panels and menus follow it); a project window with an appearance of
+  its own also sets its `NSWindow`'s (`platform::set_native_appearance`, deferred out of the draw)
+  for its blur and sheets. Its windows' appearance callbacks re-read the app's
+  (`cx.window_appearance()`), never the window's. A project that matches macOS in an app pinned to
+  dark or light reads `AppleInterfaceStyle` (`platform::macos_is_light`), asked every 3 s while such
+  a window is open, since AppKit says nothing then.

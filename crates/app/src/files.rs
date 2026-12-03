@@ -380,8 +380,17 @@ pub struct ProjectMemory {
     /// Only for a plain folder, once the user chose a type.
     pub kind: Option<String>,
     pub notes: Option<String>,
-    /// Only for a plain folder without a `.dostoevsky`: its theme of its own (project::theme).
+    /// Only for a plain folder without a `.dostoevsky`: its look of its own (project::look), as
+    /// `.dostoevsky` would have its lines.
     pub theme: Option<String>,
+    pub editing_theme: Option<String>,
+    pub appearance: Option<String>,
+}
+
+impl ProjectMemory {
+    pub fn look(&self) -> crate::project::LookLines {
+        crate::project::LookLines { theme: self.theme.clone(), editing_theme: self.editing_theme.clone(), appearance: self.appearance.clone() }
+    }
 }
 
 fn project_memory_path(root: &Path) -> Option<PathBuf> {

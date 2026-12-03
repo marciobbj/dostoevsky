@@ -282,6 +282,8 @@ pub struct Prefs {
     /// A theme id: a built-in, or a file in `Themes/` (theme.rs).
     #[serde(default = "saved_before_themes")]
     pub theme: String,
+    /// Editing's theme (dsky-ade6); `None` is the same as writing's, as prefs saved before it have.
+    pub editing_theme: Option<String>,
     /// 1 is opaque.
     pub background_opacity: f32,
     pub font_family: String,
@@ -434,6 +436,7 @@ impl Default for Prefs {
         Prefs {
             appearance: Appearance::System,
             theme: saved_before_themes(),
+            editing_theme: None,
             background_opacity: 1.,
             font_family: crate::theme::PLEX.into(),
             hand_font: HandFont::BadScript,
@@ -589,6 +592,12 @@ mod tests {
     use super::{Prefs, SpellCheck};
 
     #[test]
+    fn prefs_saved_before_editing_themes_edit_in_the_writing_theme() {
+        let old: Prefs = serde_json::from_str(r#"{"theme": "aurora"}"#).unwrap();
+        assert_eq!((old.theme.as_str(), old.editing_theme), ("aurora", None));
+    }
+
+    #[test]
     fn prefs_saved_before_themes_keep_the_original_look() {
         let old: Prefs = serde_json::from_str(r#"{"font_size":17.0}"#).unwrap();
         assert_eq!(old.theme, "dostoevsky");
@@ -613,7 +622,7 @@ mod tests {
         const KEPT: &[&str] = &["language", "welcome_shown", "last_seen_version"];
         const KEPT_AI: &[&str] = &["services", "allowed"];
         #[rustfmt::skip]
-        const RESET: &[&str] = &["appearance", "theme", "background_opacity", "font_family", "hand_font", "hand_headings", "font_size",
+        const RESET: &[&str] = &["appearance", "theme", "editing_theme", "background_opacity", "font_family", "hand_font", "hand_headings", "font_size",
             "column_chars", "line_spacing", "alignment", "hyphenation", "paragraphs", "smart_punctuation", "tap_shift", "spell_check",
             "caret", "caret_blink", "zen_writing", "zen_focus", "zen_fade", "typewriter", "private_mode", "hidden_look", "stays_visible",
             "sounds", "volume", "hover_label", "selection_buttons", "wheel", "remember_pairings", "ghost_opacity", "cut_look",
@@ -637,6 +646,7 @@ mod tests {
         let mut own = Prefs {
             appearance: Appearance::Light,
             theme: "manuscript".into(),
+            editing_theme: Some("aurora".into()),
             font_size: 21.,
             caret: CaretShape::Underline,
             private_mode: true,

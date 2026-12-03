@@ -1312,7 +1312,7 @@ fn the_ai_switch_turns_ai_off() {
 
     let alternatives = |ai: bool| {
         let p = crate::prefs::Prefs { ai: crate::prefs::AiPrefs { enabled: ai, ..Default::default() }, ..Default::default() };
-        let menus = crate::actions::menus(&[], &p, None, None, false);
+        let menus = crate::actions::menus(&[], &p, None, &crate::theme::Look::default(), false);
         let m = menus.into_iter().find(|m| m.name.as_ref() == "Alternatives").unwrap();
         m.items
             .into_iter()

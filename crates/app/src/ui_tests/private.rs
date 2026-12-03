@@ -71,7 +71,7 @@ fn quad(s: &MaskShape) -> gpui_kit::Bounds<Pixels> {
 }
 
 fn view_items(p: &Prefs) -> Vec<(String, bool)> {
-    let menus = crate::actions::menus(&[], p, None, None, false);
+    let menus = crate::actions::menus(&[], p, None, &crate::theme::Look::default(), false);
     let view = menus.iter().find(|m| m.name.as_ref() == l10n::tr!("View")).expect("View");
     view.items
         .iter()

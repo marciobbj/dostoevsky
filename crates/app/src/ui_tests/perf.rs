@@ -157,3 +157,30 @@ fn nfr_1_keystroke_to_paint_beside_a_book() {
     }
     check("keystroke beside a 20k-word book p99", p99(samples), budget(8.));
 }
+
+/// dsky-ade6: every frame of the fade between writing's and editing's themes re-lays the visible
+/// lines (their colours are in the line cache's key), so each must still fit a frame.
+#[test]
+#[ignore = "perf: run in release with scripts/perf_check.sh"]
+fn nfr_1_mode_fade_frames_at_20k_words() {
+    let mut ui = Ui::open(&document(20_000, 200));
+    ui.set_prefs(|p| {
+        p.editing_theme = Some("manuscript".into());
+        p.effects = crate::prefs::Effects::On;
+    });
+    let mut samples = Vec::new();
+    for i in 0..12 {
+        if i % 2 == 0 {
+            ui.action(crate::actions::EditingMode);
+        } else {
+            ui.action(crate::actions::WritingMode);
+        }
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_millis(200) {
+            let t = Instant::now();
+            ui.draw();
+            samples.push(t.elapsed());
+        }
+    }
+    check("mode fade frame p99 at 20k words", p99(samples), budget(8.));
+}
