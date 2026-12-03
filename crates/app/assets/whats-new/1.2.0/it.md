@@ -2,3 +2,4 @@
 - Con un clic destro un file o una cartella recente esce dall’elenco. Sul disco resta dov’è.
 - Dopo un aggiornamento, una nota come questa dice cosa c’è di nuovo. Il menu Aiuto la mostra di nuovo.
 - Il cursore può essere una barra, un sottolineato o nascosto, e può non lampeggiare: Impostazioni → Scrittura.
+- «Ripristina tutte le impostazioni…» in Impostazioni → Generali riporta tutto come al primo avvio.

@@ -2,3 +2,4 @@
 - Un clic droit retire un fichier ou un dossier récent de la liste. Il reste où il est sur le disque.
 - Après une mise à jour, une note comme celle-ci dit ce qui est nouveau. Le menu Aide l’affiche à nouveau.
 - Le curseur peut être une barre, un soulignement ou masqué, et ne plus clignoter : Préférences → Écriture.
+- « Réinitialiser tous les réglages… » dans Préférences → Général remet tout comme au premier lancement.

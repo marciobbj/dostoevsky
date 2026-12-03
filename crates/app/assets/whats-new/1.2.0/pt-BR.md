@@ -2,3 +2,4 @@
 - Com um clique direito, um arquivo ou pasta recente sai da lista. No disco, ele continua onde está.
 - Depois de uma atualização, uma nota como esta conta o que há de novo. O menu Ajuda a mostra de novo.
 - O cursor pode ser uma barra, um sublinhado ou oculto, e pode não piscar: Preferências → Escrita.
+- “Redefinir todos os ajustes…” em Preferências → Geral deixa tudo como no primeiro uso.

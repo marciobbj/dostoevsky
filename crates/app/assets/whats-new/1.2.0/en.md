@@ -2,3 +2,4 @@
 - Right-click a recent file or folder to remove it from the list. It stays where it is on disk.
 - After an update, a note like this one says what's new. The Help menu shows it again.
 - The caret can be a bar, an underline or hidden, and can stop blinking: Preferences → Writing.
+- Reset All Settings… at the end of Preferences → General puts every setting back as on a first launch.

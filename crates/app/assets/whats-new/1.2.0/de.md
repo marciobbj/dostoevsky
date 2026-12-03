@@ -2,3 +2,4 @@
 - Mit einem Rechtsklick entfernst du eine zuletzt geöffnete Datei oder einen Ordner aus der Liste. Auf der Festplatte bleibt alles, wo es ist.
 - Nach einem Update sagt eine Notiz wie diese, was neu ist. Das Menü „Hilfe“ zeigt sie noch einmal.
 - Der Cursor kann Strich, Unterstrich oder unsichtbar sein und muss nicht blinken: Einstellungen → Schreiben.
+- „Alle Einstellungen zurücksetzen …“ unter Einstellungen → Allgemein stellt alles wie beim ersten Start her.
