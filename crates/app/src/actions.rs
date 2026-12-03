@@ -103,6 +103,7 @@ actions!(
         Print,
         ShowShortcuts,
         ShowWelcome,
+        ShowWhatsNew,
         ShowSupport,
         AllAlternatives,
         SidebarPrevGroup,
@@ -810,11 +811,16 @@ pub fn menus(recent: &[std::path::PathBuf], prefs: &Prefs, project: Option<crate
     };
     let help_items = vec![
         MenuItem::action(tr!("Welcome to Dostoevsky"), ShowWelcome),
+    ]
+    .into_iter()
+    .chain(crate::whats_new::current().map(|note| MenuItem::action(note.menu_label(), ShowWhatsNew)))
+    .chain([
         MenuItem::separator(),
         MenuItem::action(tr!("Keyboard Shortcuts"), ShowShortcuts),
         MenuItem::separator(),
         MenuItem::action(tr!("Dostoevsky Support"), ShowSupport),
-    ];
+    ])
+    .collect::<Vec<_>>();
     let titles = menu_titles();
     if !cfg!(target_os = "macos") {
         // No app menu off the Mac: Settings and Exit end File, About ends Help; Services, Hide

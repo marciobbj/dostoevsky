@@ -19,6 +19,8 @@ pub struct Workspace {
     pub model: Entity<DocModel>,
     pub page: Entity<TextView>,
     typing: bool,
+    /// What's new: the card at the page's lower right, until × or Esc.
+    pub(crate) whats_new: Option<&'static crate::whats_new::Note>,
     last_edit: Instant,
     /// The cut Esc would put back.
     pub(crate) last_cut: Option<crate::cuts::LastCut>,
@@ -139,6 +141,7 @@ impl Workspace {
             model,
             page,
             typing: false,
+            whats_new: None,
             last_edit: Instant::now(),
             last_cut: None,
             status_held: false,
@@ -333,6 +336,9 @@ impl Workspace {
             }
             ViewEvent::Cancel => {
                 if self.esc_puts_back(cx) || self.close_top_menu(cx) {
+                } else if self.whats_new.is_some() {
+                    self.whats_new = None;
+                    cx.notify();
                 } else if self.count_open {
                     self.count_open = false;
                     cx.notify();
@@ -2326,7 +2332,66 @@ impl Render for Workspace {
                     .text_color(c(theme::muted()))
                     .child(line)
             }))
+            .children(self.whats_new.map(|note| self.render_whats_new(note, window_w - left - right, right, chrome_alpha, cx)))
             .children(resize_edges)
+    }
+}
+
+impl Workspace {
+    /// What's new: a card at the page's lower right, over the margin in a wide window and
+    /// across the bottom in a narrow one. It never takes focus, fades with the chrome while you
+    /// type, and goes with × or Esc.
+    fn render_whats_new(&self, note: &'static crate::whats_new::Note, room: f32, right: f32, alpha: f32, cx: &mut Context<Self>) -> AnyElement {
+        const W: f32 = 360.;
+        const GAP: f32 = 16.;
+        let (w, edge) = if room >= W + 2. * GAP { (W, GAP) } else { ((room - 20.).max(160.), 10.) };
+        div()
+            .id("whats-new")
+            .absolute()
+            .bottom(px(edge))
+            .right(px(right + edge))
+            .w(px(w))
+            .opacity(alpha)
+            .occlude()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .rounded(px(10.))
+            .bg(c(theme::bg_raised()))
+            .border_1()
+            .border_color(c(theme::line()))
+            .shadow_lg()
+            .px(px(18.))
+            .pt(px(14.))
+            .pb(px(8.))
+            .font_family(theme::UI)
+            .text_size(px(12.5))
+            .line_height(px(19.))
+            .text_color(c(theme::text()))
+            .child(
+                div()
+                    .id("whats-new-close")
+                    .role(Role::Button)
+                    .aria_label(tr!("Close"))
+                    .absolute()
+                    .top(px(8.))
+                    .right(px(10.))
+                    .px(px(4.))
+                    .cursor_pointer()
+                    .text_size(px(15.))
+                    .text_color(c(theme::muted()))
+                    .hover(|d| d.text_color(c(theme::text_2())))
+                    .child("×")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.whats_new = None;
+                        cx.notify();
+                    }))
+                    .test_support(),
+            )
+            .child(div().font_family(theme::hand()).text_size(theme::hand_px(26.)).line_height(theme::hand_px(30.)).text_color(c(theme::accent())).mb(px(8.)).child(note.title()))
+            .children(note.lines().into_iter().map(|line| {
+                div().flex().gap(px(9.)).mb(px(6.)).child(div().flex_none().text_color(c(theme::muted())).child("–")).child(div().flex_1().min_w_0().child(line))
+            }))
+            .test_support()
+            .into_any_element()
     }
 }
 

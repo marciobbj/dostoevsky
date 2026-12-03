@@ -71,6 +71,7 @@ mod ui_tests;
 mod updates;
 mod view;
 mod welcome;
+mod whats_new;
 mod workspace;
 mod wrap;
 
@@ -514,6 +515,11 @@ fn register_actions(cx: &mut App) {
     app_action(cx, |a: &CreateThemeSheet, cx| in_active_workspace(cx, |ws, window, cx| ws.create_theme_sheet(a, window, cx)));
     app_action(cx, |_: &About, cx| about::show(cx));
     app_action(cx, |_: &ShowWelcome, cx| welcome::open(cx));
+    app_action(cx, |_: &ShowWhatsNew, cx| {
+        if let Some(note) = whats_new::current() {
+            whats_new::show(note, cx);
+        }
+    });
     app_action(cx, |_: &ShowSupport, cx| cx.open_url(about::SUPPORT));
     #[cfg(feature = "updates")]
     app_action(cx, |_: &CheckForUpdates, cx| updates::check_now(cx));
@@ -676,6 +682,8 @@ fn main() {
         }
         gpui_kit::init(cx);
         theme::load_fonts(cx);
+        // Before anything saves settings or opens a file.
+        let first_launch = whats_new::first_launch();
         let prefs = Prefs::load();
         crate::prefs::publish(&prefs);
         cx.set_global(prefs);
@@ -752,6 +760,10 @@ fn main() {
         }
         if !scripted() {
             cx.activate(true);
+        }
+        // A dev script starts from an empty folder and expects no note.
+        if !scripted() || std::env::var_os("DOSTOEVSKY_WHATS_NEW").is_some() {
+            whats_new::launched(first_launch, cx);
         }
         spell::Spelling::init_after_launch(cx);
         // A scripted run updates only against a test feed (scripts/e2e_update.sh).

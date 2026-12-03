@@ -22,7 +22,13 @@ signature by the release key (below), so a version goes out once its release has
 all: App Review 2.4.5 forbids an app from updating itself or sending people elsewhere for new
 versions. Its build fails if the update URL turns up in the binary.
 
-1. **Version and commit.** Set `version` in `Cargo.toml`, run §1–§3, commit. The build number is
+1. **Version and commit.** Check the version's note in `crates/app/src/whats_new.rs` (`NOTES`):
+   two to five short lines on what a writer will notice, each through `tr!` and in every catalog.
+   The first window shows it once after the update, and Help → What's New shows it again. A patch
+   with nothing to say gets no note and shows none. To see it before the release, run a scripted
+   build with `DOSTOEVSKY_VERSION=X.Y.Z DOSTOEVSKY_WHATS_NEW=1` and `last_seen_version` set to an
+   older version in the support folder's `prefs.json`.
+   Set `version` in `Cargo.toml`, run §1–§3, commit. The build number is
    the commit count plus the commits before the public history (`bundle.sh`), so it only grows if
    commits are added. Squashing `main` again keeps the count where it was: raise the base number in
    the bundle scripts first, or App Store Connect rejects the upload as a build it already has.

@@ -317,6 +317,8 @@ pub struct Prefs {
     /// A language code (`ru`, `pt-BR`); `None` follows macOS.
     pub language: Option<String>,
     pub welcome_shown: bool,
+    /// The newest version run here: a newer one shows its note once (whats_new.rs).
+    pub last_seen_version: Option<String>,
     /// The old opt-in daily check's answer (1.0.x): a "no" keeps automatic updates off.
     pub check_updates: Option<bool>,
     /// Automatic updates in the .dmg and .msi builds (updates.rs); `None` follows `check_updates`.
@@ -456,6 +458,7 @@ impl Default for Prefs {
             ai: AiPrefs::default(),
             language: None,
             welcome_shown: false,
+            last_seen_version: None,
             check_updates: None,
             auto_update: None,
             panels: ModePanels::default(),

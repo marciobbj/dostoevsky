@@ -154,8 +154,8 @@ mod check {
         asked: bool,
         /// Not Now: the line stays away until the next launch.
         dismissed: bool,
-        /// Updated to this version, What's New, since then.
-        updated: Option<(String, String, Instant)>,
+        /// Updated to this version, since then.
+        updated: Option<(String, Instant)>,
         progress: Arc<AtomicU64>,
         stop: Arc<AtomicBool>,
         /// Restart to Update is quitting: the helper opens the app again.
@@ -278,9 +278,8 @@ mod check {
         let mut saved: Saved = file().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let mut updated = None;
         if just_updated(&saved, OURS) {
-            let notes = saved.ready.as_ref().map(|s| s.notes.clone()).unwrap_or_default();
             log(format!("updated from {:?} to {OURS}", saved.last_version));
-            updated = Some((OURS.to_string(), notes, Instant::now()));
+            updated = Some((OURS.to_string(), Instant::now()));
             tidy(&mut saved);
         }
         saved.last_version = Some(OURS.into());
@@ -667,12 +666,10 @@ mod check {
     /// The quiet line at the foot of the window, or nothing.
     pub fn line(cx: &App) -> Option<AnyElement> {
         let u = cx.try_global::<Updates>()?;
-        if let Some((version, notes, at)) = &u.updated {
-            if at.elapsed() < UPDATED_FOR {
-                let notes = notes.clone();
-                let text = tr!("Updated to {version}", version = version);
-                let links = if notes.is_empty() { vec![] } else { vec![link("update-notes", tr!("What's New"), move |cx| cx.open_url(&notes)).into_any_element()] };
-                return Some(line_of(text, links));
+        // What's new says it in its own card (whats_new.rs).
+        if let Some((version, at)) = &u.updated {
+            if at.elapsed() < UPDATED_FOR && !crate::whats_new::shown_at_launch(cx) {
+                return Some(line_of(tr!("Updated to {version}", version = version), vec![]));
             }
         }
         match &u.phase {

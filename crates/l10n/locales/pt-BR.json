@@ -1302,5 +1302,10 @@
   "Project settings": "Ajustes do Projeto",
   "follows General": "como em Geral",
   "this project only": "só este projeto",
-  "“{project}” has its own theme, {theme}.": "“{project}” tem um tema próprio: {theme}."
+  "“{project}” has its own theme, {theme}.": "“{project}” tem um tema próprio: {theme}.",
+  "What's new in {version}": "Novidades da versão {version}",
+  "What's New in {version}": "Novidades da versão {version}",
+  "On German, French and other keyboards, shortcuts sit where macOS's own menus put them.": "Em teclados alemães, franceses e outros, os atalhos ficam onde os próprios menus do macOS os colocam.",
+  "Right-click a recent file or folder to remove it from the list. It stays where it is on disk.": "Com um clique direito, um arquivo ou pasta recente sai da lista. No disco, ele continua onde está.",
+  "After an update, a note like this one says what's new. The Help menu shows it again.": "Depois de uma atualização, uma nota como esta conta o que há de novo. O menu Ajuda a mostra de novo."
 }

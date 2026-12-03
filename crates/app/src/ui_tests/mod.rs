@@ -25,6 +25,7 @@ mod smoke;
 mod spelling;
 mod themes;
 mod welcome;
+mod whats_new;
 mod window;
 mod zen;
 

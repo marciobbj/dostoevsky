@@ -80,7 +80,7 @@ The product spec and decision records are maintained separately and aren't publi
   preview's bitmaps, PDFKit printing; off the Mac `crates/pdf` does the pages and Print goes to the system: Windows' print verb or the PDF viewer, Linux's print portal or `lp`),
   `bookmarks.rs` (security-scoped bookmarks: the sandboxed build reopens files after a relaunch); `project.rs`
   reads a folder from its file names and plans renames (no UI), `project_ui.rs` is a window on a
-  project (the list, parked documents; TECH-NOTES "Projects"); `welcome.rs` builds the welcome page (WIN-19) from `assets/welcome/<lang>.md`; `shots.rs` is a dev-only script runner
+  project (the list, parked documents; TECH-NOTES "Projects"); `welcome.rs` builds the welcome page (WIN-19) from `assets/welcome/<lang>.md`; `whats_new.rs` is the note once after an update (a card at the page's lower right, Help → What's New; each version's lines in `NOTES`); `shots.rs` is a dev-only script runner
   (`--features shots`, `DOSTOEVSKY_SCRIPT=steps.jsonl`) that renders windows offscreen.
   AI in the app: `assist.rs` (keys, model lists, Connect OpenRouter, requests on their own
   threads), `ai_prefs.rs` (Preferences → AI), `ideas.rs` (⌥⌘A, `??`), `lab.rs` (the AI button, once LAB; marks,
