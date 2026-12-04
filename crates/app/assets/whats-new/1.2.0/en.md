@@ -1,5 +1,5 @@
+- Select text and press AI on its bar, or right-click it, for alternatives, a Review pass or a translation.
+- Writing and editing can each wear their own theme: the Writing / Editing switch in Preferences → General.
+- A project can keep its own font, text size, column and other page settings in Preferences → Project.
 - [mac] On German, French and other keyboards, shortcuts sit where macOS's own menus put them.
-- Right-click a recent file or folder to remove it from the list. It stays where it is on disk.
-- After an update, a note like this one says what's new. The Help menu shows it again.
 - The caret can be a bar, an underline or hidden, and can stop blinking: Preferences → Writing.
-- Reset All Settings… at the end of Preferences → General puts every setting back as on a first launch.

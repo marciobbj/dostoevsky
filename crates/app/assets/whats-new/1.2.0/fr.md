@@ -1,5 +1,5 @@
+- Sélectionnez du texte et appuyez sur IA dans sa barre, ou faites un clic droit : variantes, examen ou traduction.
+- L’écriture et la révision peuvent avoir chacune leur thème : le sélecteur Écriture / Révision dans Préférences → Général.
+- Un projet peut garder sa police, sa taille de texte, sa colonne et d’autres réglages de page : Préférences → Projet.
 - [mac] Sur les claviers allemand, français et autres, les raccourcis sont là où les menus de macOS les placent.
-- Un clic droit retire un fichier ou un dossier récent de la liste. Il reste où il est sur le disque.
-- Après une mise à jour, une note comme celle-ci dit ce qui est nouveau. Le menu Aide l’affiche à nouveau.
 - Le curseur peut être une barre, un soulignement ou masqué, et ne plus clignoter : Préférences → Écriture.
-- « Réinitialiser tous les réglages… » dans Préférences → Général remet tout comme au premier lancement.

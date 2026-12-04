@@ -1,5 +1,5 @@
+- Seleziona del testo e premi IA nella sua barra, o fai clic destro, per alternative, una revisione o una traduzione.
+- Scrittura e revisione possono avere ciascuna il proprio tema: il selettore Scrittura / Revisione in Impostazioni → Generali.
+- Un progetto può avere font, dimensione del testo, colonna e altre impostazioni di pagina sue: Impostazioni → Progetto.
 - [mac] Sulle tastiere tedesche, francesi e altre, le abbreviazioni stanno dove le mettono i menu di macOS.
-- Con un clic destro un file o una cartella recente esce dall’elenco. Sul disco resta dov’è.
-- Dopo un aggiornamento, una nota come questa dice cosa c’è di nuovo. Il menu Aiuto la mostra di nuovo.
 - Il cursore può essere una barra, un sottolineato o nascosto, e può non lampeggiare: Impostazioni → Scrittura.
-- «Ripristina tutte le impostazioni…» in Impostazioni → Generali riporta tutto come al primo avvio.

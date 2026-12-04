@@ -1,5 +1,5 @@
+- Selecciona texto y pulsa IA en su barra, o haz clic derecho, para alternativas, una revisión o una traducción.
+- Escritura y edición pueden llevar cada una su tema: el selector Escritura / Edición en Preferencias → General.
+- Un proyecto puede tener su propia fuente, tamaño de texto, columna y otros ajustes de página: Preferencias → Proyecto.
 - [mac] En teclados alemanes, franceses y otros, las funciones rápidas están donde las ponen los propios menús de macOS.
-- Con un clic derecho, un archivo o una carpeta reciente sale de la lista. En el disco sigue donde estaba.
-- Tras una actualización, una nota como esta cuenta las novedades. El menú Ayuda vuelve a mostrarla.
 - El cursor puede ser una barra, un subrayado u oculto, y puede no parpadear: Preferencias → Escritura.
-- «Restablecer todos los ajustes…» en Preferencias → General lo deja todo como en el primer arranque.

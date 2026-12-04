@@ -1,5 +1,5 @@
+- Markiere Text und drück „KI“ in seiner Leiste oder klick rechts: Alternativen, ein Prüfdurchgang oder eine Übersetzung.
+- Schreiben und Bearbeiten können je ein eigenes Thema tragen: der Schalter Schreiben / Bearbeiten unter Einstellungen → Allgemein.
+- Ein Projekt kann eigene Schrift, Textgröße, Spalte und andere Seiteneinstellungen haben: Einstellungen → Projekt.
 - [mac] Auf deutschen, französischen und anderen Tastaturen liegen die Kurzbefehle dort, wo die Menüs von macOS sie hinlegen.
-- Mit einem Rechtsklick entfernst du eine zuletzt geöffnete Datei oder einen Ordner aus der Liste. Auf der Festplatte bleibt alles, wo es ist.
-- Nach einem Update sagt eine Notiz wie diese, was neu ist. Das Menü „Hilfe“ zeigt sie noch einmal.
 - Der Cursor kann Strich, Unterstrich oder unsichtbar sein und muss nicht blinken: Einstellungen → Schreiben.
-- „Alle Einstellungen zurücksetzen …“ unter Einstellungen → Allgemein stellt alles wie beim ersten Start her.

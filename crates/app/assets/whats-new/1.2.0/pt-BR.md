@@ -1,5 +1,5 @@
+- Selecione um texto e toque em IA na barra dele, ou clique com o botão direito: alternativas, revisão ou tradução.
+- Escrita e edição podem ter cada uma seu tema: o seletor Escrita / Edição em Preferências → Geral.
+- Um projeto pode ter fonte, tamanho do texto, coluna e outros ajustes de página próprios: Preferências → Projeto.
 - [mac] Em teclados alemães, franceses e outros, os atalhos ficam onde os próprios menus do macOS os colocam.
-- Com um clique direito, um arquivo ou pasta recente sai da lista. No disco, ele continua onde está.
-- Depois de uma atualização, uma nota como esta conta o que há de novo. O menu Ajuda a mostra de novo.
 - O cursor pode ser uma barra, um sublinhado ou oculto, e pode não piscar: Preferências → Escrita.
-- “Redefinir todos os ajustes…” em Preferências → Geral deixa tudo como no primeiro uso.
