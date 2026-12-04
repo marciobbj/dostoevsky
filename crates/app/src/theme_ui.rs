@@ -72,8 +72,8 @@ fn follow_tile(id: &'static str, shows: &str, label: &'static str, tip: &'static
         .into_any_element()
 }
 
-/// Writing / Editing over the Theme rows (dsky-ade6): which mode's theme the tiles set. It opens on the
-/// window's mode; the theme editor's Light / Dark is the same pattern.
+/// Writing / Editing over the Theme rows (dsky-ade6): which mode's theme the tiles set. It opens on
+/// Writing; the theme editor's Light / Dark is the same pattern.
 fn mode_segment(id: &'static str, editing: bool, cx: &mut Context<Workspace>) -> AnyElement {
     div()
         .id(id)

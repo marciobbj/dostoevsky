@@ -571,7 +571,7 @@ Full reference, file format and VS Code mapping: [THEMES.md](THEMES.md).
   into `ProjectWindow::look` and written by `Workspace::set_project_look`. Preferences → Project has
   an Appearance row (Default first) and the Theme tiles with Default first
   (`theme_ui::project_tiles`), under the same Writing / Editing segment as General's
-  (`Workspace::theme_tab_editing`, set from the window's mode when Preferences opens). General notes
+  (`Workspace::theme_tab_editing`, set to Writing when Preferences opens). General notes
   when the window's project has its own theme for the segment's mode. View → Theme and View →
   Appearance / ⌃⌘L change what the window shows: the project's own theme for the mode / appearance
   while it has one, with Default (an empty id / `AppearanceDefault`) following General again, else

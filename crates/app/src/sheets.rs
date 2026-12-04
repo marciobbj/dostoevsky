@@ -430,9 +430,9 @@ pub(crate) fn row_noted(label: impl Into<SharedString>, hint: Option<&'static st
 
 impl Workspace {
     pub fn open_sheet(&mut self, sheet: Sheet, window: &mut Window, cx: &mut Context<Self>) {
-        // Preferences' Theme rows open on the mode the window is in (dsky-ade6).
+        // Preferences' Theme rows open on Writing, whatever mode the window is in (dsky-ade6).
         if matches!(sheet, Sheet::Prefs { .. }) && !matches!(self.sheet, Some(Sheet::Prefs { .. })) {
-            self.theme_tab_editing = self.model.read(cx).layer;
+            self.theme_tab_editing = false;
         }
         self.sheet = Some(sheet);
         window.focus(&self.sheet_focus, cx);

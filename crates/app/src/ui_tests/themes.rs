@@ -239,7 +239,7 @@ fn editing_has_a_theme_of_its_own() {
         p.effects = crate::prefs::Effects::Off;
     });
     ui.keys("cmd-,");
-    assert_eq!(ui.element(("theme-mode", 0usize)).selected(), Some(true), "opens on the window's mode");
+    assert_eq!(ui.element(("theme-mode", 0usize)).selected(), Some(true), "opens on Writing");
     assert!(!ui.has_element("theme-same"), "writing has no Same as Writing");
     ui.click_id(("theme-mode", 1usize));
     assert_eq!(ui.element("theme-same").selected(), Some(true), "editing follows writing until chosen");
@@ -256,10 +256,11 @@ fn editing_has_a_theme_of_its_own() {
     ui.action(crate::actions::WritingMode);
     assert_eq!(theme::palette().bg, dark_paper("dostoevsky"));
 
-    // Opened in editing, the segment shows Editing.
+    // Opened in editing, the segment still shows Writing.
     ui.action(crate::actions::EditingMode);
     ui.keys("cmd-,");
-    assert_eq!(ui.element(("theme-mode", 1usize)).selected(), Some(true));
+    assert_eq!(ui.element(("theme-mode", 0usize)).selected(), Some(true), "opens on Writing in editing too");
+    ui.click_id(("theme-mode", 1usize));
     ui.click_id("theme-same");
     assert_eq!(prefs(&ui).editing_theme, None);
     assert_eq!(theme::palette().bg, dark_paper("dostoevsky"));
