@@ -1385,5 +1385,11 @@
   "{n} translated": [
     "{n} tradotto",
     "{n} tradotti"
-  ]
+  ],
+  "Couldn't save the project’s settings: {error}": "Impossibile salvare le impostazioni del progetto: {error}",
+  "No hyphens": "Senza sillabazione",
+  "PAGE": "PAGINA",
+  "Use General’s Settings": "Usa quelle di Generali",
+  "WRITING": "SCRITTURA",
+  "{project}: {value}": "{project}: {value}"
 }

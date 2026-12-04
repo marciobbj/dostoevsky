@@ -385,11 +385,13 @@ pub struct ProjectMemory {
     pub theme: Option<String>,
     pub editing_theme: Option<String>,
     pub appearance: Option<String>,
+    /// Its own page and writing settings (dsky-w8tl), likewise.
+    pub page: crate::prefs::PageOwn,
 }
 
 impl ProjectMemory {
     pub fn look(&self) -> crate::project::LookLines {
-        crate::project::LookLines { theme: self.theme.clone(), editing_theme: self.editing_theme.clone(), appearance: self.appearance.clone() }
+        crate::project::LookLines { theme: self.theme.clone(), editing_theme: self.editing_theme.clone(), appearance: self.appearance.clone(), page: Some(self.page.clone()) }
     }
 }
 

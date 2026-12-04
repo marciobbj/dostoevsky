@@ -170,11 +170,13 @@ pub fn open_model(model: DocModel, cx: &mut App) -> Option<AnyWindowHandle> {
     }
 }
 
-/// What the front window shows, for the menus: its project's kind, its project's own look and its mode.
+/// What the front window shows, for the menus: its project's kind, its project's own look and page
+/// settings, and its mode.
 #[derive(Default, Clone, PartialEq)]
 struct FrontWindow {
     kind: Option<project::Kind>,
     look: theme::Look,
+    page: prefs::PageOwn,
     editing: bool,
 }
 
@@ -182,7 +184,7 @@ impl Global for FrontWindow {}
 
 pub fn refresh_menus(cx: &mut App) {
     let front = cx.try_global::<FrontWindow>().cloned().unwrap_or_default();
-    cx.set_menus(menus(&files::recent(), Prefs::get(cx), front.kind, &front.look, front.editing));
+    cx.set_menus(menus(&files::recent(), &front.page.on(Prefs::get(cx)), front.kind, &front.look, front.editing));
 }
 
 fn set_front(change: impl FnOnce(&mut FrontWindow), cx: &mut App) {
@@ -195,19 +197,21 @@ fn set_front(change: impl FnOnce(&mut FrontWindow), cx: &mut App) {
     }
 }
 
-/// The front window's project: its kind and its look of its own (dsky-m2x6, dsky-ade6).
-pub fn set_front_project(kind: Option<project::Kind>, look: theme::Look, cx: &mut App) {
+/// The front window's project: its kind, its look and its page settings of its own (dsky-m2x6,
+/// dsky-ade6, dsky-w8tl).
+pub fn set_front_project(kind: Option<project::Kind>, look: theme::Look, page: prefs::PageOwn, cx: &mut App) {
     set_front(
         |f| {
             f.kind = kind;
             f.look = look;
+            f.page = page;
         },
         cx,
     );
 }
 
-pub fn set_front_window(kind: Option<project::Kind>, look: theme::Look, editing: bool, cx: &mut App) {
-    set_front(|f| *f = FrontWindow { kind, look, editing }, cx);
+pub fn set_front_window(kind: Option<project::Kind>, look: theme::Look, page: prefs::PageOwn, editing: bool, cx: &mut App) {
+    set_front(|f| *f = FrontWindow { kind, look, page, editing }, cx);
 }
 
 /// View checks Writing or Editing for the front window.

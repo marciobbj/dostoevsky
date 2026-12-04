@@ -1385,5 +1385,11 @@
   "{n} translated": [
     "{n} traduzido",
     "{n} traduzidos"
-  ]
+  ],
+  "Couldn't save the project’s settings: {error}": "Não foi possível salvar os ajustes do projeto: {error}",
+  "No hyphens": "Sem hifenização",
+  "PAGE": "PÁGINA",
+  "Use General’s Settings": "Usar os de Geral",
+  "WRITING": "ESCRITA",
+  "{project}: {value}": "{project}: {value}"
 }

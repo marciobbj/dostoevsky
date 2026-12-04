@@ -38,8 +38,8 @@ existed read as `"theme": "dostoevsky"`, so nothing changes for them.
 
 A project can have a theme of its own for each mode and an appearance of its own: Preferences →
 Project → Appearance (Default, Dark, Light, Match macOS) and Theme (the same Writing / Editing
-switch, with *Default* first), or View → Theme, View → Appearance and ⌃⌘L while its window is in
-front. *Default* follows General: for editing, that is General's editing theme if it has one, else
+switch, with *Default* first). View → Theme, View → Appearance and ⌃⌘L change what the window
+shows: the project's own while it has one, General's while it follows General. *Default* follows General: for editing, that is General's editing theme if it has one, else
 the project's own writing theme. Only that project's windows change. A book or journal keeps the
 choices in its `.dostoevsky` (`theme = "manuscript"`, `editing_theme = "aurora"`,
 `appearance = "light"`), so they travel with the folder; a plain folder keeps them on this

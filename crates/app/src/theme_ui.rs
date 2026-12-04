@@ -382,16 +382,19 @@ impl Workspace {
         self.open_theme_editor(draft, None, window, cx);
     }
 
-    /// View → Theme, for the window's mode (dsky-ade6). In a project window it sets the project's own
-    /// theme, and Default (an empty id) follows Preferences again (dsky-m2x6); elsewhere it sets the
-    /// app's, and in editing an empty id is Same as Writing.
+    /// View → Theme, for the window's mode (dsky-ade6). It changes what the window shows: a project's
+    /// own theme for the mode when it has one, with Default (an empty id) following Preferences again
+    /// (dsky-m2x6); else the app's, where in editing an empty id is Same as Writing.
     pub(crate) fn select_theme(&mut self, action: &SelectTheme, _: &mut Window, cx: &mut Context<Self>) {
         let editing = self.model.read(cx).layer;
         let id = Some(action.id.clone()).filter(|id| theme::find(id).is_some());
         if !action.id.is_empty() && id.is_none() {
             return;
         }
-        if self.project.is_some() {
+        // The project's own theme for the mode if it has one, else Preferences' (dsky-w8tl, D3).
+        let own = self.project_look();
+        let own = (if editing { own.editing } else { own.writing }).is_some_and(|id| theme::find(&id).is_some());
+        if own {
             self.set_project_look(|l| if editing { l.editing = id } else { l.writing = id }, cx);
         } else if let Some(id) = id {
             set_mode_theme(editing, id, cx);
@@ -400,13 +403,14 @@ impl Workspace {
         }
     }
 
-    /// View → Appearance and ⌃⌘L (dsky-ade6): in a project window they set the project's own, and
-    /// Default (`None`) follows General again, as View → Theme does there; elsewhere General's. `toggle`
-    /// flips the half the window shows.
+    /// View → Appearance and ⌃⌘L (dsky-ade6): they change what the window shows, a project's own
+    /// appearance when it has one, with Default (`None`) following General again, else General's.
+    /// `toggle` flips the half the window shows.
     pub(crate) fn set_appearance(&mut self, to: Option<Appearance>, toggle: bool, cx: &mut Context<Self>) {
         let look = self.project_look();
         let to = if toggle { Some(if theme::window_is_light(&look) { Appearance::Dark } else { Appearance::Light }) } else { to };
-        if self.project.is_some() {
+        // The project's own appearance if it has one, else General's (dsky-w8tl, D3).
+        if look.appearance.is_some() {
             self.set_project_look(|l| l.appearance = to, cx);
         } else if let Some(to) = to {
             set_prefs(cx, |p| p.appearance = to);

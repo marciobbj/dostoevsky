@@ -1568,26 +1568,35 @@ fn a_project_has_a_theme_of_its_own() {
     assert!(std::fs::read_to_string(d.0.join(".dostoevsky")).unwrap().contains("kind"));
     assert_eq!(crate::theme::palette().bg, dark_paper("dostoevsky"));
 
-    // View → Theme in a project window sets the project's.
+    // View → Theme changes what the window shows (dsky-w8tl, D3): General's while the project
+    // follows it, the project's once it has its own.
     ui.keys("escape");
     ui.action(SelectTheme { id: "aurora".into() });
-    assert_eq!(theme_of(&d).as_deref(), Some("aurora"));
-    assert_eq!(ui.read(|_, cx| crate::prefs::Prefs::get(cx).theme.clone()), "dostoevsky");
+    assert_eq!(theme_of(&d), None, "nothing becomes the project's from the menu");
+    assert_eq!(ui.read(|_, cx| crate::prefs::Prefs::get(cx).theme.clone()), "aurora");
     assert_eq!(crate::theme::palette().bg, dark_paper("aurora"));
+    ui.update_window(|ws, _, cx| ws.set_project_look(|l| l.writing = Some("manuscript".into()), cx));
+    ui.action(SelectTheme { id: "petersburg".into() });
+    assert_eq!(theme_of(&d).as_deref(), Some("petersburg"));
+    assert_eq!(ui.read(|_, cx| crate::prefs::Prefs::get(cx).theme.clone()), "aurora");
+    assert_eq!(crate::theme::palette().bg, dark_paper("petersburg"));
     ui.action(SelectTheme { id: String::new() });
     assert_eq!(theme_of(&d), None, "its Default follows General again");
 }
 
-/// PROJ-15: the menu ticks what the window shows.
+/// PROJ-15: the menu ticks what the window shows; Default leads only while the project has its own
+/// (dsky-w8tl, D3).
 #[test]
 fn view_theme_in_a_project_ticks_its_own() {
     let prefs = crate::prefs::Prefs::default();
+    let ticked = |items: &[(String, bool)]| items.iter().filter(|(_, on)| *on).map(|(l, _)| l.clone()).collect::<Vec<_>>();
     let items = theme_menu(&prefs, None);
-    assert_eq!(items[0], ("Default (Dostoevsky)".to_string(), true));
-    assert!(items[1..].iter().all(|(_, on)| !on));
+    assert!(!items[0].0.starts_with("Default"), "following General, the menu is General's");
+    assert_eq!(ticked(&items), ["Dostoevsky"]);
     let items = theme_menu(&prefs, Some("aurora"));
-    assert_eq!(items.iter().filter(|(_, on)| *on).map(|(l, _)| l.as_str()).collect::<Vec<_>>(), ["Aurora"]);
-    assert!(theme_menu(&prefs, Some("gone"))[0].1, "a theme that is gone reads as Default");
+    assert_eq!((items[0].0.as_str(), items[0].1), ("Default (Dostoevsky)", false));
+    assert_eq!(ticked(&items), ["Aurora"]);
+    assert_eq!(ticked(&theme_menu(&prefs, Some("gone"))), ["Dostoevsky"], "a theme that is gone reads as Default");
     let single = crate::actions::menus(&[], &prefs, None, &crate::theme::Look::default(), false);
     let names: Vec<String> = single
         .into_iter()
@@ -1641,7 +1650,7 @@ fn a_theme_that_is_gone_reads_as_default() {
 fn two_windows_two_themes() {
     let d = book();
     let mut ui = Ui::open_folder(&d.0);
-    ui.action(SelectTheme { id: "manuscript".into() });
+    ui.update_window(|ws, _, cx| ws.set_project_look(|l| l.writing = Some("manuscript".into()), cx));
     let options = gpui_kit::WindowOptions {
         window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(0.)), gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(600.))))),
         ..Default::default()
@@ -1706,7 +1715,7 @@ fn a_project_has_a_theme_for_each_mode() {
 }
 
 /// dsky-ade6: a project's own appearance picks the half for its windows, kept with its other settings;
-/// View → Appearance and ⌃⌘L set it there, and Default follows General.
+/// View → Appearance and ⌃⌘L set it there while it has one (dsky-w8tl, D3), and Default follows General.
 #[test]
 fn a_project_has_an_appearance_of_its_own() {
     let d = book();
@@ -1729,8 +1738,14 @@ fn a_project_has_an_appearance_of_its_own() {
     assert_eq!(look_of(&d).appearance, None);
     assert!(!std::fs::read_to_string(d.0.join(".dostoevsky")).unwrap().contains("appearance"));
 
-    // A window with no project keeps General's half beside it.
+    // Following General, the menu changes General's.
     ui.action(crate::actions::AppearanceLight);
+    assert_eq!(look_of(&d).appearance, None);
+    assert_eq!(ui.read(|_, cx| crate::prefs::Prefs::get(cx).appearance), crate::prefs::Appearance::Light);
+    ui.set_prefs(|p| p.appearance = crate::prefs::Appearance::Dark);
+
+    // A window with no project keeps General's half beside it.
+    ui.update_window(|ws, _, cx| ws.set_project_look(|l| l.appearance = Some(crate::prefs::Appearance::Light), cx));
     let options = gpui_kit::WindowOptions {
         window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(0.)), gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(600.))))),
         ..Default::default()
@@ -1768,7 +1783,9 @@ fn view_appearance_in_a_project_ticks_its_own() {
     let in_book = items(&own, Some(Kind::Book));
     assert_eq!(in_book[0], ("Default (Dark)".to_string(), false));
     assert_eq!(in_book.iter().filter(|(_, on)| *on).map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["Light"]);
-    assert!(items(&crate::theme::Look::default(), Some(Kind::Book))[0].1, "Default ticked until chosen");
+    let follows = items(&crate::theme::Look::default(), Some(Kind::Book));
+    assert!(!follows.iter().any(|(n, _)| n.starts_with("Default")), "following General, the menu is General's (dsky-w8tl, D3)");
+    assert_eq!(follows.iter().filter(|(_, on)| *on).map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["Dark"]);
     let plain = items(&own, None);
     assert!(!plain.iter().any(|(n, _)| n.starts_with("Default")), "no Default without a project");
     assert_eq!(plain.iter().filter(|(_, on)| *on).map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["Dark"]);

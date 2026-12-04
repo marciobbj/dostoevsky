@@ -181,6 +181,8 @@ pub struct ProjectWindow {
     pub tree: Tree,
     /// The project's own look (dsky-m2x6, dsky-ade6): what it leaves out follows Preferences.
     pub look: theme::Look,
+    /// Its own page and writing settings (dsky-w8tl): what it leaves out follows Preferences.
+    pub page: crate::prefs::PageOwn,
     pub open: bool,
     pub focus: FocusHandle,
     pub parked: HashMap<PathBuf, Parked>,
@@ -484,6 +486,7 @@ impl ProjectWindow {
             theme: if here { self.look.writing.clone() } else { None },
             editing_theme: if here { self.look.editing.clone() } else { None },
             appearance: if here { project::LookLines::of(&self.look).appearance.filter(|a| !a.is_empty()) } else { None },
+            page: if here { self.page.clone() } else { Default::default() },
         };
         files::save_project_memory(&self.tree.root, &memory);
     }
@@ -522,6 +525,31 @@ impl Workspace {
     /// `theme::begin_window` reads that as the preference's.
     pub fn project_look(&self) -> theme::Look {
         self.project.as_ref().map(|p| p.look.clone()).unwrap_or_default()
+    }
+
+    /// The project's own page and writing settings (dsky-w8tl); none outside a project.
+    pub fn project_page(&self) -> crate::prefs::PageOwn {
+        self.project.as_ref().map(|p| p.page.clone()).unwrap_or_default()
+    }
+
+    /// Preferences as this window shows them: General's, with its project's own over them.
+    pub fn page_prefs<'a>(&self, cx: &'a App) -> std::borrow::Cow<'a, crate::prefs::Prefs> {
+        match &self.project {
+            Some(p) => p.page.on(Prefs::get(cx)),
+            None => std::borrow::Cow::Borrowed(Prefs::get(cx)),
+        }
+    }
+
+    /// The menus and the page learn what the project is and how it looks now.
+    pub(crate) fn publish_project(&mut self, cx: &mut Context<Self>) {
+        let own = self.project_page();
+        self.page.update(cx, |v, cx| {
+            if v.own != own {
+                v.own = own.clone();
+                cx.notify();
+            }
+        });
+        crate::set_front_project(self.project_kind(), self.project_look(), own, cx);
     }
 
     pub fn holds(&self, path: &Path) -> bool {
@@ -585,6 +613,7 @@ impl Workspace {
         self.project = Some(ProjectWindow {
             tree,
             look: project::look(&root),
+            page: project::page(&root),
             open: !memory.panel_closed,
             focus: cx.focus_handle(),
             parked: HashMap::new(),
@@ -619,7 +648,7 @@ impl Workspace {
         self.count_words(cx);
         self.remember_project();
         self.quiet_journal_page(cx);
-        crate::set_front_project(self.project_kind(), self.project_look(), cx);
+        self.publish_project(cx);
         if ask {
             self.ask_project_type(window, cx);
         }
@@ -629,7 +658,7 @@ impl Workspace {
     pub(crate) fn apply_settings(&mut self, s: project::Settings, cx: &mut Context<Self>) -> bool {
         let Some(root) = self.project_root().map(Path::to_path_buf) else { return false };
         // A plain folder's look is kept on this computer; once the folder takes a file it goes with the rest.
-        let s = project::Settings { look: s.look.or(project::LookLines::of(&self.project_look())), ..s };
+        let s = project::Settings { look: s.look.or(project::LookLines { page: Some(self.project_page()), ..project::LookLines::of(&self.project_look()) }), ..s };
         if project::keeps_settings_file(&root, &s) {
             if let Err(e) = project::write_settings(&root, &s) {
                 self.flash_status(tr!("Couldn't save the project’s type: {error}", error = e), cx);
@@ -640,7 +669,7 @@ impl Workspace {
         p.tree = project::scan_as(&root, Some(s));
         self.remember_project();
         self.quiet_journal_page(cx);
-        crate::set_front_project(self.project_kind(), self.project_look(), cx);
+        self.publish_project(cx);
         self.count_words(cx);
         cx.notify();
         true
@@ -671,9 +700,54 @@ impl Workspace {
             p.tree = project::scan_as(&root, Some(project::Settings { look: Default::default(), ..s }));
         }
         self.remember_project();
-        crate::set_front_project(self.project_kind(), self.project_look(), cx);
+        self.publish_project(cx);
         cx.notify();
         true
+    }
+
+    /// The project's own page and writing settings, changed by `f` (dsky-w8tl): kept as its look is.
+    pub(crate) fn set_project_page(&mut self, f: impl FnOnce(&mut crate::prefs::PageOwn), cx: &mut Context<Self>) -> bool {
+        let Some(p) = &self.project else { return false };
+        let root = p.tree.root.clone();
+        let mut page = p.page.clone();
+        f(&mut page);
+        if page == p.page {
+            return true;
+        }
+        let s = project::Settings { look: project::LookLines { page: Some(page.clone()), ..Default::default() }, ..p.tree.settings() };
+        if project::keeps_settings_file(&root, &s) {
+            if let Err(e) = project::write_settings(&root, &s) {
+                self.flash_status(tr!("Couldn't save the project’s settings: {error}", error = e), cx);
+                return false;
+            }
+        }
+        let Some(p) = &mut self.project else { return false };
+        p.page = page;
+        if !p.tree.chosen {
+            p.tree = project::scan_as(&root, Some(project::Settings { look: Default::default(), ..s }));
+        }
+        self.remember_project();
+        self.publish_project(cx);
+        cx.notify();
+        true
+    }
+
+    /// A page or writing setting changed from a menu or a key (D3 of dsky-w8tl): `f` changes what
+    /// this window shows; a setting its project has of its own changes there, any other in Preferences.
+    pub(crate) fn set_page(&mut self, f: impl FnOnce(&mut Prefs), cx: &mut Context<Self>) {
+        if self.project.as_ref().is_none_or(|p| p.page.is_empty()) {
+            return crate::sheets::set_prefs(cx, f);
+        }
+        let before = self.page_prefs(cx).into_owned();
+        let mut after = before.clone();
+        f(&mut after);
+        let mut own = self.project_page();
+        let mut general = Prefs::get(cx).clone();
+        own.split(&before, &after, &mut general);
+        self.set_project_page(|p| *p = own, cx);
+        if general != *Prefs::get(cx) {
+            crate::sheets::set_prefs(cx, |p| *p = general);
+        }
     }
 
     /// A journal's page has no hint on it; a day not written yet starts with its date (PROJ-6).
@@ -782,12 +856,16 @@ impl Workspace {
         self.reload_drawer_if_changed(cx);
         let Some(p) = &mut self.project else { return };
         // `.dostoevsky` edited outside: the watcher skips dot files, so its look is read here.
-        let look = if p.tree.root.join(project::SETTINGS_FILE).exists() { project::look(&p.tree.root) } else { p.look.clone() };
-        if look != p.look {
+        let in_file = p.tree.root.join(project::SETTINGS_FILE).exists();
+        let look = if in_file { project::look(&p.tree.root) } else { p.look.clone() };
+        let page = if in_file { project::page(&p.tree.root) } else { p.page.clone() };
+        if look != p.look || page != p.page {
             p.look = look;
-            crate::set_front_project(Some(p.tree.kind), p.look.clone(), cx);
+            p.page = page;
+            self.publish_project(cx);
             cx.notify();
         }
+        let Some(p) = &mut self.project else { return };
         // A choice kept in Application Support (a plain folder) stays with the tree.
         let settings = project::read_settings(&p.tree.root).or_else(|| p.tree.chosen.then(|| p.tree.settings()));
         let tree = project::scan_as(&p.tree.root, settings);
@@ -798,7 +876,7 @@ impl Workspace {
         p.tree = tree;
         if kind_changed {
             self.quiet_journal_page(cx);
-            crate::set_front_project(self.project_kind(), self.project_look(), cx);
+            self.publish_project(cx);
         }
         self.count_words(cx);
         cx.notify();

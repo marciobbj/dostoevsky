@@ -86,10 +86,10 @@ pub(crate) fn segmented<T: std::marker::Copy + PartialEq + 'static>(
 }
 
 /// An unknown family shows as JetBrains Mono.
-const PAGE_FONTS: [(&str, &str); 4] =
+pub(crate) const PAGE_FONTS: [(&str, &str); 4] =
     [(theme::MONO, "JetBrains Mono"), (theme::PLEX, "IBM Plex Mono"), (theme::QUATTRO, "iA Writer Quattro"), (theme::LITERATA, "Literata")];
 
-type Face = Option<(&'static str, Pixels)>;
+pub(crate) type Face = Option<(&'static str, Pixels)>;
 
 fn segmented_with<T: std::marker::Copy + PartialEq + 'static>(
     id: &'static str,
@@ -400,6 +400,12 @@ pub(crate) fn heading(t: &'static str) -> AnyElement {
 }
 
 pub(crate) fn row(label: impl Into<SharedString>, hint: Option<&'static str>, control: impl IntoElement) -> impl IntoElement {
+    row_noted(label, hint, None, control)
+}
+
+/// A row with a note under its label and hint: Page and Writing say what the window's project has of
+/// its own there (dsky-w8tl).
+pub(crate) fn row_noted(label: impl Into<SharedString>, hint: Option<&'static str>, note: Option<AnyElement>, control: impl IntoElement) -> impl IntoElement {
     div()
         .flex()
         .flex_wrap()
@@ -416,7 +422,8 @@ pub(crate) fn row(label: impl Into<SharedString>, hint: Option<&'static str>, co
                 .flex()
                 .flex_col()
                 .child(div().text_color(c(theme::text())).child(label.into()))
-                .children(hint.map(|h| div().text_size(px(11.)).text_color(c(theme::muted())).child(h))),
+                .children(hint.map(|h| div().text_size(px(11.)).text_color(c(theme::muted())).child(h)))
+                .children(note),
         )
         .child(control)
 }
@@ -774,7 +781,7 @@ impl Workspace {
             PrefSection::Page => self.page_rows(&p, cx),
             PrefSection::Writing => vec![
                 heading(tr!("IN WRITING MODE")),
-                row(tr!("Zen writing"), Some(tr!("dim everything else")), toggle("zen", p.zen_writing, |p, v| p.zen_writing = v)).into_any_element(),
+                row_noted(tr!("Zen writing"), Some(tr!("dim everything else")), self.own_note(&["zen_writing"], cx), toggle("zen", p.zen_writing, |p, v| p.zen_writing = v)).into_any_element(),
                 // Like Private mode's rows, these stay set with zen off.
                 row(
                     tr!("Stays bright"),
@@ -804,8 +811,8 @@ impl Workspace {
                     ),
                 )
                 .into_any_element(),
-                row(tr!("Typewriter scrolling"), Some(tr!("keep the line centred")), toggle("typewriter", p.typewriter, |p, v| p.typewriter = v)).into_any_element(),
-                row(tr!("Private mode"), Some(tr!("hide the page’s text")), toggle("private", p.private_mode, |p, v| p.private_mode = v)).into_any_element(),
+                row_noted(tr!("Typewriter scrolling"), Some(tr!("keep the line centred")), self.own_note(&["typewriter"], cx), toggle("typewriter", p.typewriter, |p, v| p.typewriter = v)).into_any_element(),
+                row_noted(tr!("Private mode"), Some(tr!("hide the page’s text")), self.own_note(&["private_mode"], cx), toggle("private", p.private_mode, |p, v| p.private_mode = v)).into_any_element(),
                 // Both choices stay set with the mode off: they say what it does when it goes on.
                 row(
                     tr!("Hidden text looks"),
@@ -830,10 +837,11 @@ impl Workspace {
                 )
                 .into_any_element(),
                 heading(tr!("AS YOU TYPE")),
-                row(tr!("Smart quotes and dashes"), Some(tr!("“ ” and —")), toggle("smart", p.smart_punctuation, |p, v| p.smart_punctuation = v)).into_any_element(),
-                row(
+                row_noted(tr!("Smart quotes and dashes"), Some(tr!("“ ” and —")), self.own_note(&["smart_punctuation"], cx), toggle("smart", p.smart_punctuation, |p, v| p.smart_punctuation = v)).into_any_element(),
+                row_noted(
                     tr!("Check spelling"),
                     None,
+                    self.own_note(&["spell_check"], cx),
                     segmented(
                         "spelling",
                         [(SpellCheck::Always, tr!("Always")), (SpellCheck::Editing, tr!("Editing only")), (SpellCheck::Off, tr!("Off"))]
@@ -1131,9 +1139,10 @@ impl Workspace {
                 .into_any_element(),
         );
         rows.extend([
-            row(
+            row_noted(
                 tr!("Font"),
                 None,
+                self.own_note(&["font_family"], cx),
                 segmented_with(
                     "font",
                     PAGE_FONTS.iter().enumerate().map(|(i, &(family, name))| (i, name.to_string(), None, Some((family, px(12.5))))).collect(),
@@ -1142,9 +1151,10 @@ impl Workspace {
                 ),
             )
             .into_any_element(),
-            row(
+            row_noted(
                 tr!("Headings"),
                 None,
+                self.own_note(&["hand_headings"], cx),
                 segmented_with(
                     "hand-headings",
                     vec![(false, tr!("Page font").to_string(), None, None), (true, tr!("Hand font").to_string(), None, Some((p.hand_font.family(), px(19. * p.hand_font.scale()))))],
@@ -1153,17 +1163,19 @@ impl Workspace {
                 ),
             )
             .into_any_element(),
-            row(tr!("Text size"), None, segmented("size", Prefs::TEXT_SIZES.iter().map(|&s| (s as i32, s.to_string())).collect(), p.font_size.round() as i32, |p, v| p.font_size = v as f32))
+            row_noted(tr!("Text size"), None, self.own_note(&["font_size"], cx), segmented("size", Prefs::TEXT_SIZES.iter().map(|&s| (s as i32, s.to_string())).collect(), p.font_size.round() as i32, |p, v| p.font_size = v as f32))
                 .into_any_element(),
-            row(
+            row_noted(
                 tr!("Column width"),
                 Some(tr!("characters per line")),
+                self.own_note(&["column_chars"], cx),
                 segmented("column", [58, 66, 74, 82, 90].map(|s| (s, s.to_string())).to_vec(), p.column_chars, |p, v| p.column_chars = v),
             )
             .into_any_element(),
-            row(
+            row_noted(
                 tr!("Line spacing"),
                 None,
+                self.own_note(&["line_spacing"], cx),
                 segmented(
                     "spacing",
                     vec![(180, tr!("Snug").into()), (235, tr!("Airy").into()), (280, tr!("Loose").into())],
@@ -1172,9 +1184,10 @@ impl Workspace {
                 ),
             )
             .into_any_element(),
-            row(
+            row_noted(
                 tr!("Alignment"),
                 None,
+                self.own_note(&["alignment", "hyphenation"], cx),
                 div()
                     .flex()
                     .flex_wrap()
@@ -1191,9 +1204,10 @@ impl Workspace {
                     .child(div().text_size(px(12.5)).text_color(c(theme::text_2())).child(tr!("Hyphenate"))),
             )
             .into_any_element(),
-            row(
+            row_noted(
                 tr!("Paragraphs"),
                 None,
+                self.own_note(&["paragraphs"], cx),
                 segmented(
                     "paragraphs",
                     vec![(ParagraphLook::Spaced, tr!("Spaced").into()), (ParagraphLook::Indented, tr!("Indented").into())],

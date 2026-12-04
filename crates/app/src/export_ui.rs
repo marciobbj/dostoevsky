@@ -408,7 +408,7 @@ impl Workspace {
         let key = self.export_key(cx);
         let first = !remembered(key.as_deref());
         let memory = load_memory(key.as_deref());
-        let p = Prefs::get(cx).clone();
+        let p = self.page_prefs(cx).into_owned();
         let page_book = self.export_page_book(cx);
         let whole = self.export_whole_book(cx);
         let format = memory.format.as_deref().and_then(Format::from_key).unwrap_or(Format::Pdf);
@@ -489,7 +489,7 @@ impl Workspace {
         }
         let key = self.export_key(cx);
         let memory = load_memory(key.as_deref());
-        let p = Prefs::get(cx).clone();
+        let p = self.page_prefs(cx).into_owned();
         let style = memory.style.as_deref().and_then(Style::from_key).unwrap_or(Style::Page);
         let paper = memory.paper.as_deref().and_then(Paper::from_key).unwrap_or_else(region_paper);
         let text = memory.texts.get(style.key()).map(|m| m.apply(default_text(style, paper, &p))).unwrap_or_else(|| default_text(style, paper, &p));
@@ -538,7 +538,7 @@ impl Workspace {
     }
 
     pub(crate) fn change_export(&mut self, f: impl FnOnce(&mut ExportForm, &Prefs), cx: &mut Context<Self>) {
-        let p = Prefs::get(cx).clone();
+        let p = self.page_prefs(cx).into_owned();
         if let Some(form) = self.export_form() {
             f(form, &p);
             self.export_refresh(cx);
@@ -673,10 +673,10 @@ impl Workspace {
         let key = self.export_key(cx);
         let root = self.project_root().map(Path::to_path_buf);
         let settings = self.project.as_ref().map(|p| p.tree.settings());
+        let p = self.page_prefs(cx).into_owned();
         let Some(Sheet::Export(f)) = &mut self.sheet else { return };
         let title = f.title.read(cx).field_text().trim().to_string();
         let author = f.author.read(cx).field_text().trim().to_string();
-        let p = Prefs::get(cx).clone();
         let m = &mut f.memory;
         m.format = Some(f.format.key().into());
         if !f.format.styles().is_empty() {

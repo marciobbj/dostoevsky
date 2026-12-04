@@ -134,7 +134,7 @@ impl Workspace {
         subs.push(cx.observe_window_appearance(window, |_, _, cx| theme::apply_for(cx.window_appearance(), cx)));
         subs.push(cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
-                crate::set_front_window(this.project_kind(), this.project_look(), this.model.read(cx).layer, cx);
+                crate::set_front_window(this.project_kind(), this.project_look(), this.project_page(), this.model.read(cx).layer, cx);
                 #[cfg(not(target_os = "macos"))]
                 crate::note_front_window(window.window_handle(), cx);
             } else {
@@ -1975,6 +1975,18 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &AppearanceSystem, _, cx| this.set_appearance(Some(crate::prefs::Appearance::System), false, cx)))
             .on_action(cx.listener(|this, _: &AppearanceDefault, _, cx| this.set_appearance(None, false, cx)))
             .on_action(cx.listener(|this, _: &ToggleAppearance, _, cx| this.set_appearance(None, true, cx)))
+            // In a project window a page setting it has of its own changes there (dsky-w8tl, D3).
+            .on_action(cx.listener(|this, _: &ToggleZenWriting, _, cx| this.set_page(|p| p.zen_writing = !p.zen_writing, cx)))
+            .on_action(cx.listener(|this, _: &ToggleTypewriter, _, cx| this.set_page(|p| p.typewriter = !p.typewriter, cx)))
+            .on_action(cx.listener(|this, _: &TogglePrivate, _, cx| this.set_page(|p| p.private_mode = !p.private_mode, cx)))
+            .on_action(cx.listener(|this, _: &AlignLeft, _, cx| this.set_page(|p| p.alignment = crate::prefs::Alignment::Left, cx)))
+            .on_action(cx.listener(|this, _: &AlignJustified, _, cx| this.set_page(|p| p.alignment = crate::prefs::Alignment::Justified, cx)))
+            .on_action(cx.listener(|this, _: &ToggleHyphenation, _, cx| this.set_page(|p| p.hyphenation = !p.hyphenation, cx)))
+            .on_action(cx.listener(|this, _: &ParagraphsSpaced, _, cx| this.set_page(|p| p.paragraphs = crate::prefs::ParagraphLook::Spaced, cx)))
+            .on_action(cx.listener(|this, _: &ParagraphsIndented, _, cx| this.set_page(|p| p.paragraphs = crate::prefs::ParagraphLook::Indented, cx)))
+            .on_action(cx.listener(|this, _: &TextBigger, _, cx| this.set_page(|p| { p.step_text_size(1); }, cx)))
+            .on_action(cx.listener(|this, _: &TextSmaller, _, cx| this.set_page(|p| { p.step_text_size(-1); }, cx)))
+            .on_action(cx.listener(|this, _: &TextDefaultSize, _, cx| this.set_page(|p| p.font_size = Prefs::TEXT_SIZES[2], cx)))
             .on_action(cx.listener(Self::copy_final_markdown))
             .on_action(cx.listener(Self::export))
             .on_action(cx.listener(Self::print))

@@ -11,17 +11,18 @@ fn prefs(ui: &Ui) -> Prefs {
     ui.read(|_, cx| Prefs::get(cx).clone())
 }
 
-/// Wheels Preferences' rows down until `id` sits wholly inside them.
-fn scroll_to(ui: &mut Ui, id: &'static str) {
+/// Wheels Preferences' rows until `id` sits wholly inside them.
+pub(super) fn scroll_to(ui: &mut Ui, id: impl Into<gpui_kit::ElementId>) {
+    let id = id.into();
     for _ in 0..40 {
         let rows = ui.element("pref-rows").bounds();
-        let b = ui.element(id).bounds();
+        let b = ui.element(id.clone()).bounds();
         if b.top() >= rows.top() && b.bottom() <= rows.bottom() {
             return;
         }
-        ui.wheel_notch(rows.center(), 1.);
+        ui.wheel_notch(rows.center(), if b.top() < rows.top() { -1. } else { 1. });
     }
-    panic!("{id} never scrolled into view");
+    panic!("{id:?} never scrolled into view");
 }
 
 #[test]

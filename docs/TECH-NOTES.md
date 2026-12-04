@@ -164,7 +164,7 @@ cx.bind_keys([
 
 ### Projects (`project.rs`, `project_ui.rs`)
 
-- **The type is chosen, then saved** (PROJ-14). `project::open` reads `.dostoevsky` (a few `key = "value"` lines: `kind`, `notes`, and `title`, `author`, `date`, `theme`, `editing_theme`, `appearance`, which leave the tree alone), or for a plain folder the `kind`/`notes` in its `ProjectMemory`; with neither, `scan_as(root, None)` guesses from the names (`detect`, `guess_notes`) and `Tree::chosen` is false, which makes the window ask once. `apply_settings` is the one way a choice lands: it writes the file (books, journals, or any folder that already has one) and rescans with the new `Settings`. `rescan` keeps a choice that lives only in memory by reusing `tree.settings()`. Choosing never renames; only Move to Notes, Add to the Book and the first-open “move them” do, through `apply_renames`, so they're undoable and backups follow.
+- **The type is chosen, then saved** (PROJ-14). `project::open` reads `.dostoevsky` (a few `key = "value"` lines: `kind`, `notes`, and `title`, `author`, `date`, `theme`, `editing_theme`, `appearance` and the page lines below, which leave the tree alone), or for a plain folder the `kind`/`notes` in its `ProjectMemory`; with neither, `scan_as(root, None)` guesses from the names (`detect`, `guess_notes`) and `Tree::chosen` is false, which makes the window ask once. `apply_settings` is the one way a choice lands: it writes the file (books, journals, or any folder that already has one) and rescans with the new `Settings`. `rescan` keeps a choice that lives only in memory by reusing `tree.settings()`. Choosing never renames; only Move to Notes, Add to the Book and the first-open “move them” do, through `apply_renames`, so they're undoable and backups follow.
 - **A journal's new day starts with its date** (PROJ-6). `date` in `.dostoevsky` (`long`, the default when absent; `short`, `iso`, `none`) is read when a page is installed (`quiet_journal_page`, `project::date_heading`): a dated file that doesn't exist yet gets `# <Day::heading>\n\n` immediately, as an undo step of its own, with the caret after it. Typing is the next undo step, so ⌘Z takes the typing first and the date next; normal save and autosave write the new file. The forms are whole-phrase catalog keys, one per month. A day's list row skips a first line that is its own date in any form (`Day::is_heading`). Settings left `date: None` keep what the file says, like title and author.
 - **Three kinds of file in a tree:** `main` (chapters or days), `notes` (everything under `notes_dir`) and `loose` (the rest, listed as *not in the book*). `all()` covers the three, so find, word counts and `entry()` see every file; `in_order()` is `main` only, which is what the whole-book text and ⌘[ ⌘] read. A plain folder is only a tree: `scan_as` drops its `notes`, and turning it into a book or journal guesses one again (`notes_guess`), every file is `main`, and each of its folders gets a "+ new file" line; a drop moves a file between its folders and never renumbers. A book's or journal's notes are a second tree with a line in each folder (and one while folded). Dragging across is Move to Notes / Add to the Book: `Workspace::planned_drop` is the one place that says what a drop does, and `set_drop` draws a drop line only where it would change something.
 - **The panel is the Drawer, its pieces are scraps, ⌘⇧X is Put in the Drawer (UI words, 2026-11-09).** Code (`overflow.rs`, `StashToOverflow`, `ToggleOverflow`, element ids `overflow*`), FILE-FORMAT (`dostoevsky:overflow`) and `doc.notes()` keep the old names, so users' keymaps and files keep working; “note” on screen means a file in the notes folder.
@@ -572,9 +572,23 @@ Full reference, file format and VS Code mapping: [THEMES.md](THEMES.md).
   an Appearance row (Default first) and the Theme tiles with Default first
   (`theme_ui::project_tiles`), under the same Writing / Editing segment as General's
   (`Workspace::theme_tab_editing`, set from the window's mode when Preferences opens). General notes
-  when the window's project has its own theme for the segment's mode. In a project window View →
-  Theme and View → Appearance / ⌃⌘L set the project's (`select_theme`, `Workspace::set_appearance`;
-  Default sends an empty id / `AppearanceDefault`), and `FrontWindow::look` ticks them.
+  when the window's project has its own theme for the segment's mode. View → Theme and View →
+  Appearance / ⌃⌘L change what the window shows: the project's own theme for the mode / appearance
+  while it has one, with Default (an empty id / `AppearanceDefault`) following General again, else
+  General's (`select_theme`, `Workspace::set_appearance`); `FrontWindow::look` ticks them.
+- **A project's own page** (dsky-w8tl): `.dostoevsky` lines named as `prefs.json` names the fields
+  (`font_family`, `hand_headings`, `font_size`, `column_chars`, `line_spacing`, `alignment`,
+  `hyphenation`, `paragraphs`, `zen_writing`, `typewriter`, `private_mode`, `smart_punctuation`,
+  `spell_check`), held as `prefs::PageOwn` (`LookLines::page`: `None` keeps the file's, `Some`
+  replaces them all; `ProjectMemory::page` for a plain folder; a value this version can't read is
+  left out). `ProjectWindow::page` reaches the page as `TextView::own` (`Workspace::publish_project`),
+  and `TextView::prefs` / `Workspace::page_prefs` lay it over General (`PageOwn::on`) for layout,
+  Zen, Private mode, typewriter, smart quotes, spelling and Export's Page style; every other setting
+  stays General's. Preferences → Project's PAGE and WRITING groups lead each row with Default
+  (`own_chips`), *Use General's Settings* clears them all, and Page and Writing note a row the
+  project overrides ("the idiot: 21", `own_note`). ⌘= / ⌘− / ⌘0, View → Text and the Zen, Typewriter
+  and Private toggles change what the window shows (`Workspace::set_page`, `PageOwn::split`): the
+  project's own value when it has one, else General's; `FrontWindow::page` ticks them.
 - **A window's own appearance:** the app's appearance is still forced from General
   (`set_window_appearance`, so panels and menus follow it); a project window with an appearance of
   its own also sets its `NSWindow`'s (`platform::set_native_appearance`, deferred out of the draw)

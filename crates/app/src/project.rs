@@ -194,7 +194,7 @@ pub fn is_cuts_file(root: &Path, path: &Path) -> bool {
     path == drawer_path(root) || path == old_drawer_path(root)
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub kind: Kind,
     /// Relative to the project.
@@ -210,12 +210,14 @@ pub struct Settings {
 
 /// A project's own look as its settings keep it: a theme id for writing (`theme`, the line it always
 /// had), one for editing, and an appearance (`dark`, `light`, `system`). A `None` follows Preferences
-/// and keeps what the file says; `Some("")` clears it, as it clears a title.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// and keeps what the file says; `Some("")` clears it, as it clears a title. `page` is its own page
+/// and writing settings (dsky-w8tl): `None` keeps the file's, `Some` replaces them all.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct LookLines {
     pub theme: Option<String>,
     pub editing_theme: Option<String>,
     pub appearance: Option<String>,
+    pub page: Option<crate::prefs::PageOwn>,
 }
 
 impl LookLines {
@@ -225,6 +227,7 @@ impl LookLines {
             theme: Some(look.writing.clone().unwrap_or_default()),
             editing_theme: Some(look.editing.clone().unwrap_or_default()),
             appearance: Some(look.appearance.map(appearance_key).unwrap_or_default().to_string()),
+            page: None,
         }
     }
 
@@ -235,13 +238,13 @@ impl LookLines {
 
     /// Each line left `None` keeps `old`'s.
     pub fn or(self, old: LookLines) -> LookLines {
-        LookLines { theme: self.theme.or(old.theme), editing_theme: self.editing_theme.or(old.editing_theme), appearance: self.appearance.or(old.appearance) }
+        LookLines { theme: self.theme.or(old.theme), editing_theme: self.editing_theme.or(old.editing_theme), appearance: self.appearance.or(old.appearance), page: self.page.or(old.page) }
     }
 
     /// The lines a file keeps: a cleared one is no line at all.
     fn kept(self) -> LookLines {
         let keep = |v: Option<String>| v.filter(|v| !v.trim().is_empty());
-        LookLines { theme: keep(self.theme), editing_theme: keep(self.editing_theme), appearance: keep(self.appearance).filter(|a| appearance_from_key(a).is_some()) }
+        LookLines { theme: keep(self.theme), editing_theme: keep(self.editing_theme), appearance: keep(self.appearance).filter(|a| appearance_from_key(a).is_some()), page: self.page.filter(|p| !p.is_empty()) }
     }
 }
 
@@ -285,6 +288,9 @@ impl Settings {
                 out.push_str(&format!("{key} = \"{}\"\n", quote(v.trim())));
             }
         }
+        for (key, v) in look.page.iter().flat_map(|p| p.lines()) {
+            out.push_str(&format!("{key} = \"{}\"\n", quote(&v)));
+        }
         out
     }
 
@@ -293,6 +299,7 @@ impl Settings {
         let mut kind = None;
         let mut notes = None;
         let (mut title, mut author, mut date, mut look) = (None, None, None, LookLines::default());
+        let mut page = crate::prefs::PageOwn::default();
         for line in text.lines() {
             let line = line.trim();
             if line.starts_with('#') {
@@ -311,9 +318,12 @@ impl Settings {
                 "theme" => look.theme = Some(value),
                 "editing_theme" => look.editing_theme = Some(value),
                 "appearance" => look.appearance = Some(value),
-                _ => {}
+                key => {
+                    page.read(key, &value);
+                }
             }
         }
+        look.page = Some(page);
         Some(Settings { kind: kind?, notes, title, author, date, look: look.kept() })
     }
 }
@@ -336,6 +346,14 @@ pub fn look(root: &Path) -> crate::theme::Look {
     match read_settings(root) {
         Some(s) => s.look.look(),
         None => files::project_memory(root).look().look(),
+    }
+}
+
+/// The project's own page and writing settings (dsky-w8tl), from where its look is kept.
+pub fn page(root: &Path) -> crate::prefs::PageOwn {
+    match read_settings(root) {
+        Some(s) => s.look.page.unwrap_or_default(),
+        None => files::project_memory(root).page,
     }
 }
 
@@ -1131,12 +1149,36 @@ mod tests {
         assert!(!f.0.join(SETTINGS_FILE).exists());
     }
 
+    /// dsky-w8tl: a project's own page settings sit beside its look; a choice that leaves them out keeps them.
+    #[test]
+    fn a_page_of_its_own_is_kept_with_the_look() {
+        use crate::prefs::{Alignment, PageOwn};
+        let d = Dir::new("paged");
+        let own = PageOwn { font_size: Some(21.), alignment: Some(Alignment::Justified), private_mode: Some(true), ..PageOwn::default() };
+        let mut s = Settings { kind: Kind::Book, notes: None, title: None, author: None, date: None, look: LookLines { theme: Some("manuscript".into()), page: Some(own.clone()), ..Default::default() } };
+        write_settings(&d.0, &s).unwrap();
+        let text = std::fs::read_to_string(d.0.join(SETTINGS_FILE)).unwrap();
+        assert!(text.contains("theme = \"manuscript\"\nfont_size = \"21.0\"\nalignment = \"justified\"\nprivate_mode = \"true\""), "{text}");
+        assert_eq!(page(&d.0), own);
+        // A theme chosen later keeps the page, and the page chosen later keeps the theme.
+        s.look = LookLines::of(&crate::theme::Look { writing: Some("aurora".into()), ..Default::default() });
+        write_settings(&d.0, &s).unwrap();
+        assert_eq!((page(&d.0), look(&d.0).writing.as_deref()), (own.clone(), Some("aurora")));
+        s.look = LookLines { page: Some(PageOwn::default()), ..Default::default() };
+        write_settings(&d.0, &s).unwrap();
+        assert_eq!((page(&d.0), look(&d.0).writing.as_deref()), (PageOwn::default(), Some("aurora")), "an empty page clears its lines");
+        // A plain folder keeps it on this computer.
+        let f = Dir::new("paged-folder");
+        files::save_project_memory(&f.0, &files::ProjectMemory { page: own.clone(), ..Default::default() });
+        assert_eq!(page(&f.0), own);
+    }
+
     /// dsky-ade6: a theme for each mode and an appearance, each kept on its own line.
     #[test]
     fn a_look_of_its_own_keeps_each_line() {
         use crate::prefs::Appearance;
         let d = Dir::new("looked");
-        let lines = |theme: &str, editing: &str, appearance: &str| LookLines { theme: Some(theme.into()), editing_theme: Some(editing.into()), appearance: Some(appearance.into()) };
+        let lines = |theme: &str, editing: &str, appearance: &str| LookLines { theme: Some(theme.into()), editing_theme: Some(editing.into()), appearance: Some(appearance.into()), page: None };
         let mut s = Settings { kind: Kind::Journal, notes: None, title: None, author: None, date: None, look: lines("aurora", "manuscript", "light") };
         write_settings(&d.0, &s).unwrap();
         let text = std::fs::read_to_string(d.0.join(SETTINGS_FILE)).unwrap();

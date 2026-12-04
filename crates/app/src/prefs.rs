@@ -587,9 +587,145 @@ impl Prefs {
     }
 }
 
+/// Calls `$m!` with every setting a project can have of its own (dsky-w8tl), in Preferences' order.
+macro_rules! own_fields {
+    ($m:ident) => {
+        $m!(font_family, hand_headings, font_size, column_chars, line_spacing, alignment, hyphenation, paragraphs, zen_writing, typewriter, private_mode, smart_punctuation, spell_check)
+    };
+}
+
+/// A project's own page and writing settings (dsky-w8tl): each `None` follows Preferences. Kept as
+/// `.dostoevsky` lines named as `prefs.json` names them, or in a plain folder's memory.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PageOwn {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_family: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hand_headings: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_size: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub column_chars: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_spacing: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alignment: Option<Alignment>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hyphenation: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paragraphs: Option<ParagraphLook>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zen_writing: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub typewriter: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub private_mode: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub smart_punctuation: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spell_check: Option<SpellCheck>,
+}
+
+impl PageOwn {
+    pub fn is_empty(&self) -> bool {
+        *self == PageOwn::default()
+    }
+
+    /// `p` with this project's own settings over it.
+    pub fn over(&self, p: &Prefs) -> Prefs {
+        let mut p = p.clone();
+        macro_rules! set {
+            ($($f:ident),*) => { $( if let Some(v) = &self.$f { p.$f = v.clone(); } )* };
+        }
+        own_fields!(set);
+        p
+    }
+
+    /// As `over`, without a copy when the project has nothing of its own.
+    pub fn on<'a>(&self, p: &'a Prefs) -> std::borrow::Cow<'a, Prefs> {
+        if self.is_empty() {
+            std::borrow::Cow::Borrowed(p)
+        } else {
+            std::borrow::Cow::Owned(self.over(p))
+        }
+    }
+
+    /// A change made from a menu or a key in a project window (D3): `before` and `after` are what
+    /// the window showed; a setting the project has of its own changes here, any other in `general`.
+    pub fn split(&mut self, before: &Prefs, after: &Prefs, general: &mut Prefs) {
+        macro_rules! split {
+            ($($f:ident),*) => { $(
+                if after.$f != before.$f {
+                    if self.$f.is_some() { self.$f = Some(after.$f.clone()); } else { general.$f = after.$f.clone(); }
+                }
+            )* };
+        }
+        own_fields!(split);
+    }
+
+    /// The settings this project has of its own, by their `prefs.json` names.
+    pub fn names(&self) -> Vec<&'static str> {
+        let mut out = Vec::new();
+        macro_rules! names {
+            ($($f:ident),*) => { $( if self.$f.is_some() { out.push(stringify!($f)); } )* };
+        }
+        own_fields!(names);
+        out
+    }
+
+    /// As `.dostoevsky` lines: `(key, value)`.
+    pub fn lines(&self) -> Vec<(&'static str, String)> {
+        let value = |v: serde_json::Value| match v {
+            serde_json::Value::String(s) => s,
+            other => other.to_string(),
+        };
+        match serde_json::to_value(self) {
+            Ok(serde_json::Value::Object(map)) => {
+                let mut out = Vec::new();
+                macro_rules! lines {
+                    ($($f:ident),*) => { $( if let Some(v) = map.get(stringify!($f)) { out.push((stringify!($f), value(v.clone()))); } )* };
+                }
+                own_fields!(lines);
+                out
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Takes a `.dostoevsky` line; returns whether `key` is one of these. A value this version
+    /// can't read is left out, so it follows Preferences.
+    pub fn read(&mut self, key: &str, value: &str) -> bool {
+        let v = value.trim();
+        let flag = || match v {
+            "true" => Some(true),
+            "false" => Some(false),
+            _ => None,
+        };
+        let named = |v: &str| serde_json::Value::String(v.to_string());
+        match key {
+            "font_family" => self.font_family = crate::sheets::PAGE_FONTS.iter().find(|(family, _)| *family == v).map(|(family, _)| family.to_string()),
+            "hand_headings" => self.hand_headings = flag(),
+            "font_size" => self.font_size = v.parse().ok().filter(|s: &f32| (8. ..=48.).contains(s)),
+            "column_chars" => self.column_chars = v.parse().ok().filter(|c: &u32| (20..=200).contains(c)),
+            "line_spacing" => self.line_spacing = v.parse().ok().filter(|s: &f32| (1. ..=4.).contains(s)),
+            "alignment" => self.alignment = serde_json::from_value(named(v)).ok(),
+            "hyphenation" => self.hyphenation = flag(),
+            "paragraphs" => self.paragraphs = serde_json::from_value(named(v)).ok(),
+            "zen_writing" => self.zen_writing = flag(),
+            "typewriter" => self.typewriter = flag(),
+            "private_mode" => self.private_mode = flag(),
+            "smart_punctuation" => self.smart_punctuation = flag(),
+            "spell_check" => self.spell_check = serde_json::from_value(named(v)).ok().filter(|_| matches!(v, "always" | "editing" | "off")),
+            _ => return false,
+        }
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Prefs, SpellCheck};
+    use super::{Alignment, PageOwn, ParagraphLook, Prefs, SpellCheck};
 
     #[test]
     fn prefs_saved_before_editing_themes_edit_in_the_writing_theme() {
@@ -690,5 +826,50 @@ mod tests {
         assert_eq!(read("{}"), SpellCheck::Always);
         let saved = serde_json::to_string(&Prefs { spell_check: SpellCheck::Editing, ..Prefs::default() }).unwrap();
         assert!(saved.contains(r#""spell_check":"editing""#), "{saved}");
+    }
+
+    #[test]
+    fn a_project_page_reads_back_its_lines() {
+        let own = PageOwn {
+            font_family: Some(crate::theme::LITERATA.into()),
+            font_size: Some(21.),
+            line_spacing: Some(2.8),
+            alignment: Some(Alignment::Justified),
+            hyphenation: Some(false),
+            paragraphs: Some(ParagraphLook::Indented),
+            private_mode: Some(true),
+            spell_check: Some(SpellCheck::Off),
+            ..PageOwn::default()
+        };
+        let mut back = PageOwn::default();
+        for (k, v) in own.lines() {
+            assert!(back.read(k, &v), "{k} = {v}");
+        }
+        assert_eq!(back, own);
+        assert_eq!(own.names(), ["font_family", "font_size", "line_spacing", "alignment", "hyphenation", "paragraphs", "private_mode", "spell_check"]);
+        let mut odd = PageOwn::default();
+        for (k, v) in [("font_family", "Comic Sans"), ("font_size", "big"), ("alignment", "centre"), ("spell_check", "sometimes"), ("zen_writing", "yes")] {
+            assert!(odd.read(k, v));
+        }
+        assert!(odd.is_empty(), "values it can't read follow Preferences: {odd:?}");
+        assert!(!odd.read("theme", "manuscript"));
+    }
+
+    #[test]
+    fn a_project_page_lies_over_general() {
+        let general = Prefs::default();
+        let own = PageOwn { font_size: Some(21.), private_mode: Some(true), ..PageOwn::default() };
+        let p = own.over(&general);
+        assert_eq!((p.font_size, p.private_mode, p.column_chars), (21., true, general.column_chars));
+        assert!(matches!(PageOwn::default().on(&general), std::borrow::Cow::Borrowed(_)));
+
+        // ⌘= in a project window: its own size grows there; a size it follows grows in General (D3).
+        let (mut own, mut g) = (own, general.clone());
+        let mut after = p.clone();
+        after.step_text_size(-1);
+        after.typewriter = !after.typewriter;
+        own.split(&p, &after, &mut g);
+        assert_eq!((own.font_size, g.font_size), (Some(19.), general.font_size));
+        assert_eq!((own.typewriter, g.typewriter), (None, !general.typewriter));
     }
 }

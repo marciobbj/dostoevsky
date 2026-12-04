@@ -7,7 +7,7 @@ use l10n::{tr, trn};
 
 use crate::actions::*;
 use crate::files;
-use crate::prefs::Appearance;
+use crate::prefs::{Alignment, Appearance, PageOwn, ParagraphLook, Prefs, SpellCheck};
 use crate::project::{self, Kind, Rename, Settings};
 use crate::sheets::{row, PrefSection, Sheet};
 use crate::theme::{self, c, ca};
@@ -186,6 +186,94 @@ fn chip(id: (&'static str, usize), on: bool, text: impl Into<SharedString>) -> S
         .aria_label(text.clone())
         .aria_selected(on)
         .child(text)
+}
+
+/// How Preferences names a page or writing setting's value in `p` (dsky-w8tl): the Default chips in
+/// Project show General's, the notes in Page and Writing the project's.
+fn shown(field: &str, p: &Prefs) -> String {
+    let on_off = |on: bool| if on { tr!("On") } else { tr!("Off") }.to_string();
+    match field {
+        "font_family" => crate::sheets::PAGE_FONTS.iter().find(|(f, _)| *f == p.font_family).map_or(crate::sheets::PAGE_FONTS[0].1, |(_, n)| *n).to_string(),
+        "hand_headings" => if p.hand_headings { tr!("Hand font") } else { tr!("Page font") }.to_string(),
+        "font_size" => format!("{}", p.font_size.round() as i32),
+        "column_chars" => p.column_chars.to_string(),
+        "line_spacing" => SPACINGS.iter().min_by_key(|(v, _)| (*v - (p.line_spacing * 100.).round() as i32).abs()).map_or_else(String::new, |(_, n)| n()),
+        "alignment" => match p.alignment {
+            Alignment::Left => l10n::trc!("alignment", "Left"),
+            Alignment::Justified => tr!("Justified"),
+        }
+        .to_string(),
+        "hyphenation" => on_off(p.hyphenation),
+        "paragraphs" => match p.paragraphs {
+            ParagraphLook::Spaced => tr!("Spaced"),
+            ParagraphLook::Indented => tr!("Indented"),
+        }
+        .to_string(),
+        "zen_writing" => on_off(p.zen_writing),
+        "typewriter" => on_off(p.typewriter),
+        "private_mode" => on_off(p.private_mode),
+        "smart_punctuation" => on_off(p.smart_punctuation),
+        "spell_check" => match p.spell_check {
+            SpellCheck::Always => tr!("Always"),
+            SpellCheck::Editing => tr!("Editing only"),
+            SpellCheck::Off => tr!("Off"),
+        }
+        .to_string(),
+        _ => String::new(),
+    }
+}
+
+/// Line spacing's three, as Preferences → Page names them (in hundredths).
+const SPACINGS: [(i32, fn() -> String); 3] = [(180, || tr!("Snug").to_string()), (235, || tr!("Airy").to_string()), (280, || tr!("Loose").to_string())];
+
+/// A setting's chips in Project with Default first (dsky-w8tl): `None` follows General, whose value
+/// shows faintly in it (`shown`; else only its label says it); picking Default again is how a row
+/// follows General again.
+fn own_chips<T: std::marker::Copy + PartialEq + 'static>(
+    id: &'static str,
+    (general, shown): (String, bool),
+    options: Vec<(T, String, crate::sheets::Face)>,
+    current: Option<T>,
+    set: impl Fn(&mut PageOwn, Option<T>) + 'static,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
+    let set = std::rc::Rc::new(set);
+    let chip = |i: usize, v: Option<T>, label: SharedString, face: crate::sheets::Face, faint: Option<(String, bool)>, cx: &mut Context<Workspace>| {
+        let on = v == current;
+        let set = set.clone();
+        div()
+            .id((id, i))
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .px_3()
+            .py_1()
+            .cursor_pointer()
+            .when(i > 0, |d| d.border_l_1().border_color(c(theme::line())))
+            .when(on, |d| d.bg(ca(theme::accent(), 0.22)).text_color(c(theme::text())))
+            .when(!on, |d| d.text_color(c(theme::muted())).hover(|d| d.text_color(c(theme::text_2()))))
+            .role(Role::RadioButton)
+            .aria_label(match &faint {
+                Some((f, _)) => SharedString::from(format!("{label} ({f})")),
+                None => label.clone(),
+            })
+            .aria_selected(on)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.set_project_page(|o| set(o, v), cx);
+            }))
+            .child(match face {
+                Some((family, size)) => div().font_family(family).text_size(size).child(label).into_any_element(),
+                None => label.into_any_element(),
+            })
+            .children(faint.filter(|(_, shown)| *shown).map(|(f, _)| div().text_color(c(if on { theme::text_2() } else { theme::faint() })).child(f)))
+            .test_support()
+            .into_any_element()
+    };
+    let mut chips = vec![chip(0, None, tr!("Default").into(), None, Some((general, shown)), cx)];
+    for (i, (v, label, face)) in options.into_iter().enumerate() {
+        chips.push(chip(i + 1, Some(v), label.into(), face, None, cx));
+    }
+    div().flex().flex_wrap().rounded_md().border_1().border_color(c(theme::line())).overflow_hidden().children(chips).into_any_element()
 }
 
 fn button(id: &'static str, text: impl Into<SharedString>, primary: bool) -> Stateful<Div> {
@@ -399,6 +487,117 @@ impl Workspace {
         self.open_sheet(Sheet::Prefs { section: PrefSection::Project }, window, cx);
     }
 
+    /// Under a Page or Writing row: what the window's project has of its own there, as
+    /// "the idiot: 21" (dsky-w8tl, D4); a click opens the project's settings.
+    pub(crate) fn own_note(&self, fields: &[&'static str], cx: &mut Context<Self>) -> Option<AnyElement> {
+        let p = self.project.as_ref()?;
+        let general = Prefs::get(cx);
+        let shows = p.page.over(general);
+        let named = p.page.names();
+        let values: Vec<String> = fields
+            .iter()
+            .filter(|f| named.contains(f))
+            .map(|&f| match f {
+                // Beside Alignment, a bare On would say nothing.
+                "hyphenation" if shows.hyphenation => tr!("Hyphenate").to_string(),
+                "hyphenation" => tr!("No hyphens").to_string(),
+                f => shown(f, &shows),
+            })
+            .collect();
+        if values.is_empty() {
+            return None;
+        }
+        let text = tr!("{project}: {value}", project = project::spoken(&project::folder_name(&p.tree.root)), value = values.join(", "));
+        Some(
+            div()
+                .id(SharedString::from(format!("own-note-{}", fields[0])))
+                .text_size(px(11.))
+                .text_color(c(theme::mark()))
+                .cursor_pointer()
+                .hover(|d| d.underline())
+                .role(Role::Link)
+                .aria_label(SharedString::from(text.clone()))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.sheet = Some(Sheet::Prefs { section: PrefSection::Project });
+                    cx.notify();
+                }))
+                .child(text)
+                .test_support()
+                .into_any_element(),
+        )
+    }
+
+    /// Project's PAGE and WRITING groups (dsky-w8tl): each setting with Default first.
+    fn project_page_rows(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let Some(p) = &self.project else { return Vec::new() };
+        let own = p.page.clone();
+        let general = Prefs::get(cx).clone();
+        let caption = |set: bool| Some(if set { tr!("this project only") } else { tr!("follows General") });
+        let on_off = || vec![(true, tr!("On").to_string(), None), (false, tr!("Off").to_string(), None)];
+        let fonts: Vec<(usize, String, crate::sheets::Face)> = crate::sheets::PAGE_FONTS.iter().enumerate().map(|(i, &(family, name))| (i, name.to_string(), Some((family, px(12.5))))).collect();
+        let font = own.font_family.as_deref().and_then(|f| crate::sheets::PAGE_FONTS.iter().position(|(family, _)| *family == f));
+        let hand = (general.hand_font.family(), px(19. * general.hand_font.scale()));
+        vec![
+            crate::sheets::heading(tr!("PAGE")),
+            row(tr!("Font"), caption(font.is_some()), own_chips("own-font", (shown("font_family", &general), false), fonts, font, |o, v| o.font_family = v.map(|i| crate::sheets::PAGE_FONTS[i].0.to_string()), cx)).into_any_element(),
+            row(
+                tr!("Headings"),
+                caption(own.hand_headings.is_some()),
+                own_chips("own-headings", (shown("hand_headings", &general), true), vec![(false, tr!("Page font").to_string(), None), (true, tr!("Hand font").to_string(), Some(hand))], own.hand_headings, |o, v| o.hand_headings = v, cx),
+            )
+            .into_any_element(),
+            row(
+                tr!("Text size"),
+                caption(own.font_size.is_some()),
+                own_chips("own-size", (shown("font_size", &general), true), Prefs::TEXT_SIZES.iter().map(|&s| (s as i32, s.to_string(), None)).collect(), own.font_size.map(|s| s.round() as i32), |o, v| o.font_size = v.map(|v| v as f32), cx),
+            )
+            .into_any_element(),
+            row(
+                tr!("Column width"),
+                caption(own.column_chars.is_some()),
+                own_chips("own-column", (shown("column_chars", &general), true), [58, 66, 74, 82, 90].map(|n| (n, n.to_string(), None)).to_vec(), own.column_chars, |o, v| o.column_chars = v, cx),
+            )
+            .into_any_element(),
+            row(
+                tr!("Line spacing"),
+                caption(own.line_spacing.is_some()),
+                own_chips("own-spacing", (shown("line_spacing", &general), true), SPACINGS.iter().map(|(v, n)| (*v, n(), None)).collect(), own.line_spacing.map(|s| (s * 100.).round() as i32), |o, v| o.line_spacing = v.map(|v| v as f32 / 100.), cx),
+            )
+            .into_any_element(),
+            row(
+                tr!("Alignment"),
+                caption(own.alignment.is_some()),
+                own_chips("own-alignment", (shown("alignment", &general), true), vec![(Alignment::Left, l10n::trc!("alignment", "Left").to_string(), None), (Alignment::Justified, tr!("Justified").to_string(), None)], own.alignment, |o, v| o.alignment = v, cx),
+            )
+            .into_any_element(),
+            row(tr!("Hyphenate"), caption(own.hyphenation.is_some()), own_chips("own-hyphenation", (shown("hyphenation", &general), true), on_off(), own.hyphenation, |o, v| o.hyphenation = v, cx)).into_any_element(),
+            row(
+                tr!("Paragraphs"),
+                caption(own.paragraphs.is_some()),
+                own_chips("own-paragraphs", (shown("paragraphs", &general), true), vec![(ParagraphLook::Spaced, tr!("Spaced").to_string(), None), (ParagraphLook::Indented, tr!("Indented").to_string(), None)], own.paragraphs, |o, v| o.paragraphs = v, cx),
+            )
+            .into_any_element(),
+            crate::sheets::heading(tr!("WRITING")),
+            row(tr!("Zen writing"), caption(own.zen_writing.is_some()), own_chips("own-zen", (shown("zen_writing", &general), true), on_off(), own.zen_writing, |o, v| o.zen_writing = v, cx)).into_any_element(),
+            row(tr!("Typewriter scrolling"), caption(own.typewriter.is_some()), own_chips("own-typewriter", (shown("typewriter", &general), true), on_off(), own.typewriter, |o, v| o.typewriter = v, cx)).into_any_element(),
+            row(tr!("Private mode"), caption(own.private_mode.is_some()), own_chips("own-private", (shown("private_mode", &general), true), on_off(), own.private_mode, |o, v| o.private_mode = v, cx)).into_any_element(),
+            row(tr!("Smart quotes and dashes"), caption(own.smart_punctuation.is_some()), own_chips("own-smart", (shown("smart_punctuation", &general), true), on_off(), own.smart_punctuation, |o, v| o.smart_punctuation = v, cx)).into_any_element(),
+            row(
+                tr!("Check spelling"),
+                caption(own.spell_check.is_some()),
+                own_chips(
+                    "own-spelling",
+                    (shown("spell_check", &general), true),
+                    vec![(SpellCheck::Always, tr!("Always").to_string(), None), (SpellCheck::Editing, tr!("Editing only").to_string(), None), (SpellCheck::Off, tr!("Off").to_string(), None)],
+                    own.spell_check,
+                    |o, v| o.spell_check = v,
+                    cx,
+                ),
+            )
+            .into_any_element(),
+        ]
+    }
+
     pub(crate) fn project_rows(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(p) = &self.project else { return Vec::new() };
         let name = project::spoken(&project::folder_name(&p.tree.root));
@@ -446,6 +645,7 @@ impl Workspace {
                     }),
             );
         let in_folder = project::keeps_settings_file(&p.tree.root, &s);
+        let has_own_page = !p.page.is_empty();
         let notes = s.notes.clone();
         let kinds = div()
             .flex()
@@ -525,13 +725,26 @@ impl Workspace {
                 crate::theme_ui::with_segment("project-theme-mode", editing, tiles, cx)
             })
             .into_any_element(),
-            div()
-                .pt_3()
-                .text_size(px(11.))
-                .text_color(c(theme::faint()))
-                .child(if in_folder { tr!("saved in the folder") } else { crate::os_text::kept_on_this_computer() })
-                .into_any_element(),
         ])
+        .chain(self.project_page_rows(cx))
+        .chain([div()
+            .pt_3()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .child(div().text_size(px(11.)).text_color(c(theme::faint())).child(if in_folder { tr!("saved in the folder") } else { crate::os_text::kept_on_this_computer() }))
+            // Every PAGE and WRITING row back to Default; the theme and the type stay (D5).
+            .when(has_own_page, |d| {
+                d.child(
+                    crate::sheets::button("project-use-general", tr!("Use General’s Settings"), false)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.set_project_page(|o| *o = PageOwn::default(), cx);
+                        }))
+                        .test_support(),
+                )
+            })
+            .into_any_element()])
         .collect()
     }
 

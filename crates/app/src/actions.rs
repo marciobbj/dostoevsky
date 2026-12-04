@@ -661,40 +661,41 @@ pub fn menus(recent: &[std::path::PathBuf], prefs: &Prefs, project: Option<crate
         };
         view_items.extend([MenuItem::action(side, ToggleProject), MenuItem::separator()]);
     }
-    // The submenu sets the theme for the window's mode (dsky-ade6). In a project window it sets the
-    // project's own, and Default follows Preferences (dsky-m2x6); elsewhere editing can be the same as
-    // writing.
+    // The submenu sets the theme for the window's mode (dsky-ade6). It changes what the window shows
+    // (dsky-w8tl, D3): a project's own theme for the mode, with Default going back to Preferences'
+    // (dsky-m2x6), or else Preferences', where editing can be the same as writing.
     let there = |id: Option<&str>| id.filter(|id| crate::theme::find(id).is_some()).map(str::to_string);
     let name = |id: &str| crate::theme::find(id).map(|t| t.name).unwrap_or_default();
     let resolve = |look: &crate::theme::Look| crate::theme::resolve(look, &prefs.theme, prefs.editing_theme.as_deref(), editing);
     let no_project = crate::theme::Look::default();
     let look = if project.is_some() { look } else { &no_project };
-    let own = if project.is_some() {
-        there(if editing { look.editing.as_deref() } else { look.writing.as_deref() })
+    let project_own = there(if editing { look.editing.as_deref() } else { look.writing.as_deref() });
+    let own = if project_own.is_some() {
+        project_own.clone()
     } else if editing {
         there(prefs.editing_theme.as_deref())
     } else {
         Some(prefs.theme.clone())
     };
     let mut theme_items: Vec<MenuItem> = Vec::new();
-    if project.is_some() || editing {
+    if project_own.is_some() || editing {
         let follows = if editing { crate::theme::Look { editing: None, ..look.clone() } } else { crate::theme::Look { writing: None, ..look.clone() } };
         let shown = name(&resolve(&follows));
-        let label = if project.is_some() { tr!("Default ({theme})", theme = shown) } else { tr!("Same as Writing ({theme})", theme = shown) };
+        let label = if project_own.is_some() { tr!("Default ({theme})", theme = shown) } else { tr!("Same as Writing ({theme})", theme = shown) };
         theme_items.extend([MenuItem::action(label, SelectTheme { id: String::new() }).checked(own.is_none()), MenuItem::separator()]);
     }
     theme_items.extend(crate::theme::all().into_iter().map(|(id, theme, _)| MenuItem::action(theme.name, SelectTheme { id: id.clone() }).checked(own.as_deref() == Some(id.as_str()))));
-    // A project window's appearance is its own too, with Default following General's.
+    // A project's own appearance, with Default going back to General's; else General's.
     let appearance_name = |a: Appearance| match a {
         Appearance::Dark => tr!("Dark").to_string(),
         Appearance::Light => tr!("Light").to_string(),
         Appearance::System => crate::os_text::match_system().to_string(),
     };
-    let appearance_on = if project.is_some() { look.appearance } else { Some(prefs.appearance) };
+    let appearance_on = look.appearance.or(Some(prefs.appearance));
     let mut appearance_items: Vec<MenuItem> = Vec::new();
-    if project.is_some() {
+    if look.appearance.is_some() {
         appearance_items.extend([
-            MenuItem::action(tr!("Default ({appearance})", appearance = appearance_name(prefs.appearance)), AppearanceDefault).checked(appearance_on.is_none()),
+            MenuItem::action(tr!("Default ({appearance})", appearance = appearance_name(prefs.appearance)), AppearanceDefault),
             MenuItem::separator(),
         ]);
     }

@@ -20,6 +20,7 @@ mod perf;
 mod prefs;
 mod private;
 mod project;
+mod project_settings;
 mod sentences;
 mod smoke;
 mod spelling;

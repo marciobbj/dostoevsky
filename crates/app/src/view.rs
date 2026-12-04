@@ -746,6 +746,8 @@ fn paint_mask(shapes: &[MaskShape], window: &mut Window) {
 pub struct TextView {
     pub mode: Mode,
     pub model: Entity<DocModel>,
+    /// The page's project's own page and writing settings (dsky-w8tl), over Preferences.
+    pub own: crate::prefs::PageOwn,
     /// Shares this one's history: the cuts document for the page, the page for a cut's editor.
     pub partner: Option<Entity<DocModel>>,
     /// Edits a cut of the project's cuts document (`partner` is the page).
@@ -854,6 +856,7 @@ impl TextView {
         let mut v = TextView {
             mode,
             model,
+            own: Default::default(),
             partner: None,
             drawer_side: false,
             field: String::new(),
@@ -1196,7 +1199,7 @@ impl TextView {
             text = text.replace('\n', " ");
         }
         let mut range = range;
-        if self.mode == Mode::Page && Prefs::get(cx).smart_punctuation && text.chars().count() == 1 {
+        if self.mode == Mode::Page && self.prefs(cx).smart_punctuation && text.chars().count() == 1 {
             let before = range.start.checked_sub(1).and_then(|i| self.index.char_at(i));
             let before2 = range.start.checked_sub(2).and_then(|i| self.index.char_at(i));
             match text.as_str() {
@@ -1288,13 +1291,18 @@ impl TextView {
             .max_by_key(|g| g.depth)
     }
 
+    /// Preferences as this page shows them: General's with its project's own over them (dsky-w8tl).
+    fn prefs<'a>(&self, cx: &'a App) -> std::borrow::Cow<'a, Prefs> {
+        self.own.on(Prefs::get(cx))
+    }
+
     fn layer_on(&self, cx: &App) -> bool {
         self.mode == Mode::Page && self.model.read(cx).layer
     }
 
     /// What Zen writing keeps bright, or `None` when nothing is dimmed.
     pub fn zen_target(&self, cx: &App) -> Option<ZenTarget> {
-        let p = Prefs::get(cx);
+        let p = self.prefs(cx);
         if self.mode != Mode::Page || !p.zen_writing || self.layer_on(cx) || self.focus_range.is_some() {
             return None;
         }
@@ -1332,7 +1340,7 @@ impl TextView {
     /// Private mode on this page: how hidden text looks, and the chars left readable around the
     /// caret (empty for none). Writing mode only: editing shows the text.
     pub fn private_mask(&self, cx: &App) -> Option<(HiddenLook, Range<usize>)> {
-        let p = Prefs::get(cx);
+        let p = self.prefs(cx);
         if self.mode != Mode::Page || !p.private_mode || self.layer_on(cx) {
             return None;
         }
@@ -1392,7 +1400,7 @@ impl TextView {
     }
 
     pub fn typewriter(&self, cx: &App) -> bool {
-        self.mode == Mode::Page && Prefs::get(cx).typewriter && !self.layer_on(cx) && self.focus_range.is_none()
+        self.mode == Mode::Page && self.prefs(cx).typewriter && !self.layer_on(cx) && self.focus_range.is_none()
     }
 
     pub fn gliding(&self) -> bool {
@@ -1444,7 +1452,7 @@ impl TextView {
 
     fn update_spelling(&mut self, bounds: Bounds<Pixels>, cx: &mut Context<Self>) {
         let on = self.mode == Mode::Page
-            && match Prefs::get(cx).spell_check {
+            && match self.prefs(cx).spell_check {
                 crate::prefs::SpellCheck::Always => true,
                 crate::prefs::SpellCheck::Editing => self.layer_on(cx),
                 crate::prefs::SpellCheck::Off => false,
@@ -2592,7 +2600,7 @@ impl TextView {
             return Some(Bounds::new(point(layout.origin.x - px(26.), y - px(0.75)), size(px(14.), px(1.5))));
         }
         let p = layout.point_for(at)?;
-        let h = (metrics(self.mode, cx).font_size * 1.2).min(lh);
+        let h = (metrics(self.mode, &self.prefs(cx)).font_size * 1.2).min(lh);
         Some(Bounds::new(point(p.x - px(0.75), p.y + (lh - h) / 2.), size(px(1.5), h)))
     }
 
@@ -3133,8 +3141,7 @@ struct Metrics {
     ghost_hover_alpha: f32,
 }
 
-fn metrics(mode: Mode, cx: &App) -> Metrics {
-    let p = Prefs::get(cx);
+fn metrics(mode: Mode, p: &Prefs) -> Metrics {
     match mode {
         Mode::Page => Metrics {
             family: p.font_family.clone().into(),
@@ -3200,7 +3207,7 @@ impl TextView {
     }
 
     fn compute_layout(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) -> Layout {
-        let m = metrics(self.mode, cx);
+        let m = metrics(self.mode, &self.prefs(cx));
         let ts = window.text_system().clone();
         // Markdown is source text: `-->` and `!=` must look like what they are.
         let regular = Font { features: FontFeatures::disable_ligatures(), ..font(m.family.clone()) };
@@ -3221,11 +3228,11 @@ impl TextView {
         };
         let caret_line = self.index.line_of(self.caret());
         let focused_page = self.mode == Mode::Page;
-        let (justify, hyphenate) = {
-            let p = Prefs::get(cx);
-            (self.mode == Mode::Page && p.alignment == Alignment::Justified, self.mode == Mode::Page && p.hyphenation)
+        let (justify, hyphenate, indented, hand_headings) = {
+            let p = self.prefs(cx);
+            let page = self.mode == Mode::Page;
+            (page && p.alignment == Alignment::Justified, page && p.hyphenation, page && p.paragraphs == ParagraphLook::Indented, page && p.hand_headings)
         };
-        let indented = self.mode == Mode::Page && Prefs::get(cx).paragraphs == ParagraphLook::Indented;
         let text_lang = if hyphenate || indented { self.text_lang() } else { None };
         let lang = text_lang.filter(|_| hyphenate);
         // Russian books indent the first paragraph too; English ones start it flush.
@@ -3241,7 +3248,6 @@ impl TextView {
             let end = s[cb..].char_indices().take_while(|(_, c)| c.is_alphabetic()).last().map_or(cb, |(i, c)| cb + i + c.len_utf8());
             start..end
         });
-        let hand_headings = self.mode == Mode::Page && Prefs::get(cx).hand_headings;
         let hand = font(theme::hand());
         let margin = left - bounds.left();
         let idx = self.index.clone();
@@ -3677,7 +3683,7 @@ impl Element for PageElement {
                 let (h, lh) = (bounds.size.height, layout.line_height);
                 let centred = |top: Pixels| top - (h - lh) / 2.;
                 let mut max = (layout.total_height + px(120.) - h * 0.5).max(px(0.));
-                if Prefs::get(cx).typewriter {
+                if v.prefs(cx).typewriter {
                     // From Prefs, not the layer, so toggling the layer doesn't move the page.
                     max = max.max(centred(layout.origin.y - bounds.top() + layout.total_height - lh));
                 }
@@ -3782,7 +3788,7 @@ impl Element for PageElement {
             || view.gliding()
             || caret_slide.is_some_and(|s| focused && sel.is_empty() && s.sliding(now))
             || flash.as_ref().is_some_and(|(_, t)| t.elapsed() < Duration::from_millis(900));
-        let m = metrics(mode, cx);
+        let m = metrics(mode, &view.prefs(cx));
         let ghost_alpha = m.ghost_alpha;
         let ghosts = view.ghosts.clone();
         let highlights = view.highlights.clone();
