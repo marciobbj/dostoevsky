@@ -135,6 +135,8 @@ pub struct ContextMenu {
     /// The menu this one was opened from (a recent item's in the Open menu): it stays drawn
     /// underneath and comes back when this one closes without running anything.
     pub under: Option<Box<ContextMenu>>,
+    /// Opened by the selection bar's AI button: the bar stays up while it, or a submenu of it, is open.
+    pub from_bar: bool,
 }
 
 fn item(label: impl Into<SharedString>, action: impl Action + Clone) -> Option<Item> {
@@ -252,7 +254,7 @@ impl ContextMenu {
             let label = if short.len() < t.len() { tr!("Look Up “{text}”", text = format!("{short}…")) } else { tr!("Look Up “{text}”", text = t) };
             items.extend([None, plain(label, Some(Command::LookUp(t, at)))]);
         }
-        ContextMenu { at, heading: None, items, up: false, under: None }
+        ContextMenu { at, heading: None, items, up: false, under: None, from_bar: false }
     }
 
     pub fn add_comment_items(&mut self, under: Option<doc_model::CommentId>, can_add: bool) {
@@ -339,7 +341,7 @@ impl ContextMenu {
                 badge: None,
             }),
         ]);
-        ContextMenu { at, heading: None, items, up: false, under: None }
+        ContextMenu { at, heading: None, items, up: false, under: None, from_bar: false }
     }
 
     /// `version`: a version without the words, which has no spot to forget.
@@ -359,7 +361,7 @@ impl ContextMenu {
             items.push(op(tr!("Forget This Spot").into(), None, TraceOp::Forget));
         }
         items.push(op(tr!("Delete for Good").into(), None, TraceOp::Delete));
-        ContextMenu { at: pos, heading: None, items, up: false, under: None }
+        ContextMenu { at: pos, heading: None, items, up: false, under: None, from_bar: false }
     }
 
     pub fn cut(at: crate::cuts_panel::CutRef, traced: bool, pos: Point<Pixels>) -> Self {
@@ -377,7 +379,7 @@ impl ContextMenu {
             None,
             plain(tr!("Delete for Good"), Some(Command::Cut(at, CutOp::Delete))),
         ]);
-        ContextMenu { at: pos, heading: None, items, up: false, under: None }
+        ContextMenu { at: pos, heading: None, items, up: false, under: None, from_bar: false }
     }
 
     /// `row` adds the project row's actions (Rename, Move to Trash).
@@ -395,7 +397,7 @@ impl ContextMenu {
             items.extend([None, plain(crate::os_text::show_in_file_manager(), Some(Command::ShowInFinder(p)))]);
         }
         items.extend([None, item(tr!("Settings…"), ShowPreferences), item(tr!("Keyboard Shortcuts"), ShowShortcuts)]);
-        ContextMenu { at, heading: Some(heading), items, up: false, under: None }
+        ContextMenu { at, heading: Some(heading), items, up: false, under: None, from_bar: false }
     }
 
     /// A panel tab's label: the way to move it without dragging (VoiceOver's too).
@@ -405,7 +407,7 @@ impl ContextMenu {
             crate::panels::Side::Right => tr!("Move to Right Panel"),
         };
         let items = vec![plain(label, Some(Command::MoveTab(tab, to))), None, item(tr!("Reset Panel Layout"), ResetPanelLayout)];
-        ContextMenu { at, heading: None, items, up: false, under: None }
+        ContextMenu { at, heading: None, items, up: false, under: None, from_bar: false }
     }
 
     pub fn open_menu(at: Point<Pixels>, recent: Vec<(std::path::PathBuf, String, &'static str)>, enclosing: bool) -> Self {
@@ -420,7 +422,7 @@ impl ContextMenu {
         if enclosing {
             items.push(item(tr!("Open Enclosing Folder"), OpenEnclosingFolder));
         }
-        ContextMenu { at, heading: None, items, up: true, under: None }
+        ContextMenu { at, heading: None, items, up: true, under: None, from_bar: false }
     }
 
     /// Context menu for a recent item in the file panel or open menu.
@@ -451,7 +453,7 @@ impl ContextMenu {
                 badge: None,
             }),
         ];
-        ContextMenu { at, heading: Some((name.into(), false)), items, up: false, under: None }
+        ContextMenu { at, heading: Some((name.into(), false)), items, up: false, under: None, from_bar: false }
     }
 
     /// Drops a recent item's row, and the separator before the recent rows once none is left.
@@ -484,7 +486,7 @@ impl ContextMenu {
             Some(Item { label: tr!("Remove").into(), shortcut: None, keys: active.then_some("⌘⌫"), command: Some(Command::RemoveVariant(id, index)), badge: None }),
         ];
         if cut {
-            return ContextMenu { at, heading: None, items, up: false, under: None };
+            return ContextMenu { at, heading: None, items, up: false, under: None, from_bar: false };
         }
         if index > 0 {
             items.insert(0, Some(Item { label: tr!("Make original").into(), shortcut: None, keys: None, command: Some(Command::MakeOriginal(id, index)), badge: None }));
@@ -494,7 +496,7 @@ impl ContextMenu {
             items.push(None);
             items.push(Some(Item { label: tr!("Add a version without it").into(), shortcut: None, keys: None, command: Some(Command::AddCutVersion(id)), badge: None }));
         }
-        ContextMenu { at, heading: None, items, up: false, under: None }
+        ContextMenu { at, heading: None, items, up: false, under: None, from_bar: false }
     }
 }
 
@@ -596,12 +598,24 @@ fn mac_keystroke(m: &Modifiers, key: &str) -> String {
 impl Workspace {
     /// A button on the selection bar: the bar goes, then the action runs as its key would.
     fn selection_button(&mut self, action: Box<dyn Action>, window: &mut Window, cx: &mut Context<Self>) {
+        self.context_menu = None;
         self.page.update(cx, |p, cx| p.hide_selection_buttons(cx));
         window.dispatch_action(action, cx);
     }
 
+    /// The selection bar's AI menu is open, perhaps under one of its submenus.
+    fn bar_menu_open(&self) -> bool {
+        let mut m = self.context_menu.as_ref();
+        while let Some(under) = m.and_then(|m| m.under.as_deref()) {
+            m = Some(under);
+        }
+        m.is_some_and(|m| m.from_bar)
+    }
+
     pub fn render_selection_buttons(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.context_menu.is_some() || self.sheet.is_some() {
+        // The bar stays up under its own AI menu (and that menu's submenus), as a menu bar would.
+        let ai_open = self.bar_menu_open();
+        if (self.context_menu.is_some() && !ai_open) || self.sheet.is_some() {
             return None;
         }
         let page = self.page.read(cx);
@@ -662,10 +676,16 @@ impl Workspace {
             if let Some(tasks) = ai {
                 v.push(
                     button("sel-ai", icon("chrome/robot.svg", theme::text_2()), tr!("AI"))
+                        .when(ai_open, |d| d.bg(c(theme::menu_hover())))
                         .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
-                            let p = e.position();
-                            let items = Sub::Ai { group: None, selection: true, tasks: tasks.clone() }.items();
-                            this.context_menu = Some(ContextMenu { at: point(p.x - px(14.), p.y + px(16.)), heading: None, items, up: false, under: None });
+                            // A second press closes its menu.
+                            if this.bar_menu_open() {
+                                this.context_menu = None;
+                            } else {
+                                let p = e.position();
+                                let items = Sub::Ai { group: None, selection: true, tasks: tasks.clone() }.items();
+                                this.context_menu = Some(ContextMenu { at: point(p.x - px(14.), p.y + px(16.)), heading: None, items, up: false, under: None, from_bar: true });
+                            }
                             cx.notify();
                         }))
                         .test_support()
@@ -879,7 +899,7 @@ impl Workspace {
             let items = sub.items();
             let Some(menu) = self.context_menu.take() else { return };
             let at = point(menu.at.x.max(click.x - px(160.)) + px(300.), click.y - px(18.));
-            self.context_menu = Some(ContextMenu { at, heading: None, items, up: false, under: Some(Box::new(menu)) });
+            self.context_menu = Some(ContextMenu { at, heading: None, items, up: false, under: Some(Box::new(menu)), from_bar: false });
             cx.notify();
             return;
         }

@@ -340,7 +340,7 @@ fn theme_menu(id: &str, builtin: bool, at: Point<Pixels>) -> ContextMenu {
         items.extend([None, entry(tr!("Delete…"), ThemeOp::Delete)]);
         items
     };
-    ContextMenu { at, heading: None, items, up: false, under: None }
+    ContextMenu { at, heading: None, items, up: false, under: None, from_bar: false }
 }
 
 /// Dostoevsky pins every token to keep its original look exactly, which would hide every seed

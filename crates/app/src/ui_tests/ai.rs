@@ -1602,9 +1602,14 @@ fn the_selection_bar_has_ai_tasks() {
     ui.mouse_select("choosing too early");
     ui.click_id("sel-ai");
     assert_eq!(ui.menu_labels(), ["AI alternatives for selection", "Fix mistakes", "Hard to read", "Word choice", "Translate"]);
+    assert!(ui.has_element("selection-buttons"), "the bar stays up under its menu");
+    ui.click_id("sel-ai");
+    assert!(!ui.menu_open(), "a second press closes it");
+    ui.click_id("sel-ai");
     ui.menu("Translate");
     assert_eq!(ui.menu_labels(), ["Español", "Français", "Deutsch", "Other Language…"]);
     assert!(ui.has_element("context-menu-under"), "the AI menu stays under it");
+    assert!(ui.has_element("selection-buttons"), "and the bar under both");
     ui.menu("Other Language…");
     assert!(!ui.menu_open());
     assert!(ui.read(|ws, _| ws.lab.open && ws.lab.at == crate::lab::TRANSLATE_ROW));
