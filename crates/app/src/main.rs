@@ -330,6 +330,9 @@ pub fn open_separately(path: PathBuf, cx: &mut App) {
 
 pub fn open_path(path: PathBuf, cx: &mut App) {
     let path = path.canonicalize().unwrap_or(path);
+    if access::out_of_reach(&path) {
+        return access::ask(path, cx);
+    }
     if path.is_dir() {
         open_project(path, cx);
         return;

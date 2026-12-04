@@ -9,9 +9,14 @@ use l10n::tr;
 
 use crate::theme::{self, c};
 
-/// Under the sandbox, an item the app hasn't been given: it can't even be looked at.
+/// Under the sandbox, an item the app hasn't been given. The sandbox still answers what it is
+/// (a file, a folder, its size); only reading it, or a folder's list, is refused.
 pub fn out_of_reach(p: &Path) -> bool {
-    std::fs::metadata(p).is_err_and(|e| denied(&e))
+    if !crate::bookmarks::sandboxed() {
+        return false;
+    }
+    let read = if p.is_dir() { std::fs::read_dir(p).map(drop) } else { std::fs::File::open(p).map(drop) };
+    read.is_err_and(|e| denied(&e))
 }
 
 pub fn denied(e: &std::io::Error) -> bool {

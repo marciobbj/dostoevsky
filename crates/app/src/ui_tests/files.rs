@@ -574,3 +574,40 @@ fn the_last_item_waits_for_allow_at_launch() {
     assert_eq!(panels(), [letter.clone(), letter.clone()], "Allow… and Return ask");
     assert!(ui.has_element("waiting-allow"), "cancelled: it still waits");
 }
+
+/// dsky-ow16.1, as the real sandbox has it: an item it hasn't been given still says what it is
+/// (a file, a folder), only reading it is refused. Launch waits for it; a project asks too.
+#[test]
+#[cfg(unix)]
+#[cfg_attr(not(target_os = "macos"), ignore = "the sandbox is the Mac App Store's")]
+fn items_that_can_be_seen_but_not_read_wait_and_ask() {
+    let dir = TempDir::new("recent-seen");
+    let (letter, book) = (dir.0.join("letter to M.md"), dir.0.join("Netochka"));
+    std::fs::create_dir_all(&book).unwrap();
+    std::fs::write(book.join("one.md"), DOC).unwrap();
+    std::fs::write(&letter, DOC).unwrap();
+    crate::files::add_recent(&book);
+    crate::files::add_recent(&letter);
+    let mut ui = Ui::open(DOC);
+
+    lock(&letter, true);
+    lock(&book, true);
+    assert!(letter.is_file() && book.is_dir(), "still seen");
+    assert!(!crate::access::out_of_reach(&letter), "not sandboxed: never out of reach");
+    crate::bookmarks::PRETEND_SANDBOX.set(true);
+    assert!(crate::access::out_of_reach(&letter) && crate::access::out_of_reach(&book));
+    assert_eq!(crate::files::recent(), [letter.clone(), book.clone()]);
+
+    ui.with_app(crate::open_last_or_blank);
+    assert_eq!(ui.window_count(), 2, "the last item waits in a window of its own");
+    assert!(panels().is_empty(), "launch doesn't ask by itself");
+    let waiting = ui.with_app(|cx| crate::workspaces(cx).iter().filter_map(|(_, ws)| ws.read(cx).waiting.as_ref().map(|w| w.path.clone())).collect::<Vec<_>>());
+    assert_eq!(waiting, std::slice::from_ref(&letter));
+
+    ui.with_app(|cx| crate::open_path(book.clone(), cx));
+    crate::bookmarks::PRETEND_SANDBOX.set(false);
+    lock(&letter, false);
+    lock(&book, false);
+    assert_eq!(panels(), std::slice::from_ref(&book), "a project asks rather than opening empty");
+    assert_eq!(ui.window_count(), 2, "cancelled: nothing opens");
+}
