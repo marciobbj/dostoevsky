@@ -15,7 +15,7 @@ While you write:
 - **Writing mode.** No underlines, no dots, no margin notes; the header fades while you type.
 - **Zen writing.** The sentence, line or paragraph you're in stays bright, and the rest fades with distance.
 - **Private mode.** The page turns to blurred ink, and only the sentence you're writing stays readable.
-- **Your page.** Five light-and-dark themes or your own, four typefaces, typewriter scrolling.
+- **Your page.** Five light-and-dark themes or your own, one for writing and another for editing if you like, four typefaces, typewriter scrolling.
 
 When you edit:
 
@@ -104,9 +104,12 @@ A **theme** is a pair, a light page and a dark one: Dostoevsky, Petersburg, Manu
 Nights and Aurora are built in. Preferences → General → *Appearance* picks Dark, Light or Match
 the system (⌃⌘L switches by hand), and *Theme* picks the pair. *New* makes your own from three
 colours a half (paper, ink and an accent) and says so when a pair gets hard to read;
-*Import a theme file…* reads a Dostoevsky or VS Code theme. A project can keep a theme of its
-own (Preferences → Project → *Theme*), so a book and a journal open in different looks. Themes are
-plain JSON files ([docs/THEMES.md](docs/THEMES.md)).
+*Import a theme file…* reads a Dostoevsky or VS Code theme. Writing and editing can each wear
+a theme: the *Writing / Editing* switch above the tiles says which one you're picking, and
+Editing starts as *Same as Writing*. Switching modes re-skins the window in a short crossfade
+without moving a line, and View → Theme sets the theme of the mode you're in. A project can keep
+themes and an appearance of its own (Preferences → Project → *Theme*), so a book and a journal
+open in different looks. Themes are plain JSON files ([docs/THEMES.md](docs/THEMES.md)).
 
 Fonts are IBM Plex Mono, JetBrains Mono, iA Writer Quattro or Literata, a serif, in four sizes
 (⌘= and ⌘− step through them, ⌘0 goes back to the default), with five column widths and three line
@@ -240,12 +243,17 @@ the next.
 
 ![Five AI ideas for "suggestion", marked with the robot glyph, below the writer's own versions](docs/screens/ai-ideas.png)
 
-**Review (⌥⌘L, or the Review tab of the left panel, in editing).** Three passes and Trim, each
-saying what it looks for. Choose one and press its Run; ↑↓ and ↩, or 1–4, from the keyboard. Hard to read
+**Review (⌥⌘L, or the Review tab of the left panel, in editing).** Three passes, Trim and
+Translate, each saying what it does. Choose one and press its Run; ↑↓ and ↩, or 1–5, from the keyboard. Hard to read
 and Word choice work without a model too: they mark what the app finds on its own (long and
-passive sentences, echoes), and Fix mistakes and Trim wait until you set one up.
+passive sentences, echoes), and Fix mistakes, Trim and Translate wait until you set one up.
 
-![The Review tab: Fix mistakes, Hard to read, Word choice and Trim](docs/screens/ai-menu.png)
+![The Review tab: Fix mistakes, Hard to read, Word choice, Trim and Translate](docs/screens/ai-menu.png)
+
+**On a selection.** With a model set up, the bar above a mouse selection ends with an *AI*
+button. Its menu runs AI alternatives, Fix mistakes, Hard to read, Word choice or Translate on
+the sentences the selection touches, and the results land in the Review tab as usual.
+Right-click offers the same as an *AI* submenu: on the selection, or with none on the whole page.
 
 **Fix mistakes** turns each fix (a typo, punctuation, a verb that slips out of the passage's
 tense) into a word group: the page shows the fix, and the mistake stays as the original, one ↑
@@ -274,6 +282,11 @@ slider says how much, up to half, with −10 / −20 / −30 / −50% marked on 
 its word), or *Cut N words*, which cuts them, one entry in the Cuts panel, so they're still there.
 
 ![Trim at −22%: 260 → 204 words, the cut words faded and struck through, the slider and the cuts in the Review tab](docs/screens/ai-trim.png)
+
+**Translate** puts each paragraph into another language (a selection: the sentences it
+touches) as an alternative, with the translation showing and your own text one ↑ away. The
+row's chips are the languages you used lately, and ⋯ lists every language. *Settle all on*
+translations or mine, or settle place by place, as with fixes.
 
 **Setup (Preferences → AI).** Connect OpenRouter in one click (OAuth in the browser, no key
 to copy), add a key for OpenAI, Google Gemini (it has a free tier), Mistral or Groq, or use a model
@@ -305,7 +318,12 @@ walks the whole book, opening the next chapter with a match.
 
 The foot of the left panel has Open (recent documents and projects, New Project; right-click
 one to drop it from the list), Save, Show in Finder (Explorer on Windows), Export and Settings.
-A project's type, theme and notes folder are in Preferences → Project. A single file gets a
+A project's type, themes and notes folder are in Preferences → Project, and so are its own Page
+and Writing settings: font, headings, text size, column, line spacing, alignment, hyphenation,
+paragraphs, Zen writing, Typewriter scrolling, Private mode, smart quotes and spelling. Each row
+starts on *Default*, General's value; *Use General's Settings* puts them all back. The project's
+windows wear them while other windows keep General's, and in a project window the View menu and
+⌘= / ⌘− change the project's value when it has its own. A single file gets a
 Project tab too: its folder, one click to open that folder as a project, and your recent work.
 
 ## One Markdown file
