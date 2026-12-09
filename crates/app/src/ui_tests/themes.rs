@@ -337,7 +337,7 @@ fn a_mode_theme_never_moves_the_text() {
 }
 
 /// dsky-ade6: with effects on, the switch fades: the first frame is between the two looks, and the
-/// next ones reach the new one.
+/// later ones reach the new one.
 #[test]
 fn the_mode_switch_fades_unless_motion_is_off() {
     let mut ui = Ui::open(DOC);
@@ -350,11 +350,13 @@ fn the_mode_switch_fades_unless_motion_is_off() {
     ui.draw();
     assert_eq!(theme::palette().bg, from);
     ui.action(crate::actions::EditingMode);
-    std::thread::sleep(std::time::Duration::from_millis(80));
+    // Halfway by the fade's own clock, not the test's: a slow runner can sleep past the whole fade.
+    let fade = crate::workspace::MODE_FADE;
+    ui.win.update(|ws, _, _| ws.rewind_mode_fade(fade / 2));
     ui.draw();
     let mid = theme::palette().bg;
     assert!(mid != from && mid != to, "mid-fade: {mid:06x}");
-    std::thread::sleep(std::time::Duration::from_millis(150));
+    ui.win.update(|ws, _, _| ws.rewind_mode_fade(fade));
     ui.draw();
     assert_eq!(theme::palette().bg, to);
     ui.set_prefs(|p| p.effects = crate::prefs::Effects::Off);

@@ -393,6 +393,15 @@ impl Workspace {
         self.typing
     }
 
+    /// Moves a running mode fade's start back by `by`, so the next frame lands where a test wants
+    /// it on any machine, however slow.
+    #[cfg(test)]
+    pub fn rewind_mode_fade(&mut self, by: Duration) {
+        if let Some((started, _)) = &mut self.mode_fade {
+            *started -= by;
+        }
+    }
+
     #[cfg(any(test, feature = "shots"))]
     pub fn status_text(&self) -> Option<String> {
         self.status.as_ref().map(|(s, _)| s.to_string())
@@ -1756,7 +1765,7 @@ pub fn icon_button(id: &'static str, label: impl IntoElement, underline: bool) -
 }
 
 /// How long the window takes to change looks when the mode switches (dsky-ade6).
-const MODE_FADE: Duration = Duration::from_millis(180);
+pub(crate) const MODE_FADE: Duration = Duration::from_millis(180);
 
 impl Workspace {
     /// This window's look for the frame: its mode's theme (its project's own, else Preferences'), in its
