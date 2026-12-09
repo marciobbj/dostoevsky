@@ -63,8 +63,8 @@ def where(sents, quote):
 def reply_for(system, user):
     sents = sentences(user)
     if "choose words" in system:
-        m = re.search(r"The marked [^:\n]+: (.*)", user)
-        word = (m.group(1) if m else "").strip().lower()
+        line = next((l for l in user.splitlines() if l.startswith("The marked ") and ": " in l), "")
+        word = line.partition(": ")[2].strip().lower()
         n = int(re.search(r"exactly (\d+) suggestions", system).group(1))
         return "\n".join((IDEAS.get(word) or DEFAULT_IDEAS)[:n])
     if "tightening" in system:
