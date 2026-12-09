@@ -500,6 +500,7 @@ fn lock(dir: &std::path::Path, locked: bool) {
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(if locked { 0o000 } else { 0o755 })).unwrap();
 }
 
+#[cfg(unix)]
 fn panels() -> Vec<std::path::PathBuf> {
     crate::platform::FOLDER_PANELS.with(|p| p.borrow().clone())
 }
