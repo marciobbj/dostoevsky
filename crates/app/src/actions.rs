@@ -845,18 +845,15 @@ pub fn menus(recent: &[std::path::PathBuf], prefs: &Prefs, project: Option<crate
         }
         items
     };
-    let help_items = vec![
-        MenuItem::action(tr!("Welcome to Dostoevsky"), ShowWelcome),
-        MenuItem::action(tr!("Open Demo Project"), OpenDemoProject),
-    ]
-    .into_iter()
-    .chain(crate::whats_new::current().map(|note| MenuItem::action(note.menu_label(), ShowWhatsNew)))
-    .chain([
-        MenuItem::separator(),
-        MenuItem::action(tr!("Keyboard Shortcuts"), ShowShortcuts),
-        MenuItem::separator(),
-        MenuItem::action(tr!("Dostoevsky Support"), ShowSupport),
-    ])
+    let help_items = std::iter::once(MenuItem::action(tr!("Welcome to Dostoevsky"), ShowWelcome))
+        .chain(crate::whats_new::current().map(|note| MenuItem::action(note.menu_label(), ShowWhatsNew)))
+        .chain([
+            MenuItem::action(tr!("Open Demo Project"), OpenDemoProject),
+            MenuItem::separator(),
+            MenuItem::action(tr!("Keyboard Shortcuts"), ShowShortcuts),
+            MenuItem::separator(),
+            MenuItem::action(tr!("Dostoevsky Support"), ShowSupport),
+        ])
     .collect::<Vec<_>>();
     let titles = menu_titles();
     if !cfg!(target_os = "macos") {
