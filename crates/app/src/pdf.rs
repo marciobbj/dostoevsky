@@ -10,7 +10,7 @@ use std::sync::Arc;
 #[cfg(target_os = "macos")]
 use ::pdf::compose::{Align, Para, ParaLook, RunLook, compose, opening_drop};
 
-pub use ::pdf::Bitmap;
+pub use ::pdf::{Bitmap, PageKind};
 
 #[derive(Clone, Default)]
 pub struct Pdf {
@@ -19,6 +19,20 @@ pub struct Pdf {
     /// The pages as the engine laid them out, for the preview's bitmaps.
     #[cfg(not(target_os = "macos"))]
     laid: Option<Arc<::pdf::Document>>,
+}
+
+impl Pdf {
+    pub fn page_kind(&self, index: usize) -> PageKind {
+        #[cfg(not(target_os = "macos"))]
+        if let Some(laid) = &self.laid {
+            if let Some(p) = laid.pages.get(index) {
+                return p.kind;
+            }
+        }
+        #[cfg(target_os = "macos")]
+        let _ = index;
+        PageKind::Body
+    }
 }
 
 #[cfg(target_os = "macos")]

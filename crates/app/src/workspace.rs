@@ -235,6 +235,7 @@ impl Workspace {
                     }
                     this.autosave_drawer(true, cx);
                     this.flush_characters();
+                    this.flush_pages();
                     if ticks.is_multiple_of(10) {
                         this.write_journal(cx);
                         this.journal_drawer(cx);
@@ -1487,6 +1488,7 @@ pub fn counter_room(w: f32, edges: HeaderEdges) -> f32 {
     room_before_find(w, edges)
         - if find_button_fits(w, edges) { FIND_BUTTON } else { 0. }
         - if characters_button_fits(w, edges) { FIND_BUTTON } else { 0. }
+        - if pages_button_fits(w, edges) { FIND_BUTTON } else { 0. }
 }
 
 fn room_before_find(w: f32, edges: HeaderEdges) -> f32 {
@@ -1503,6 +1505,11 @@ pub fn characters_button_fits(w: f32, edges: HeaderEdges) -> bool {
     room_before_find(w, edges) - FIND_BUTTON * 2. >= 12. * COUNTER_SIZE * 0.6
 }
 
+/// The pages preview button gives way before Characters in a narrow window.
+pub fn pages_button_fits(w: f32, edges: HeaderEdges) -> bool {
+    room_before_find(w, edges) - FIND_BUTTON * 3. >= 12. * COUNTER_SIZE * 0.6
+}
+
 const FIND_W: f32 = 520.;
 
 const FIND_BUTTON: f32 = ICON_BUTTON_W + RIGHT_GAP;
@@ -1514,6 +1521,7 @@ pub fn count_right(w: f32, edges: HeaderEdges) -> f32 {
         - 12.
         + if find_button_fits(w, edges) { FIND_BUTTON } else { 0. }
         + if characters_button_fits(w, edges) { FIND_BUTTON } else { 0. }
+        + if pages_button_fits(w, edges) { FIND_BUTTON } else { 0. }
 }
 
 const HEADER_FADE: f32 = 78.;
@@ -1894,6 +1902,8 @@ impl Render for Workspace {
         let find_button = find_button_fits(window_w, edges);
         let characters_open = matches!(self.sheet, Some(crate::sheets::Sheet::Characters(_)));
         let characters_button = characters_button_fits(window_w, edges);
+        let pages_open = matches!(self.sheet, Some(crate::sheets::Sheet::Pages(_)));
+        let pages_button = pages_button_fits(window_w, edges);
         let left_open = self.side_open(Side::Left, cx);
         let (left_label, left_key) = self.side_button_label(Side::Left, cx);
         let (right_label, right_key) = self.side_button_label(Side::Right, cx);
@@ -2007,6 +2017,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::insert_overflow_note))
             .on_action(cx.listener(Self::view_source))
             .on_action(cx.listener(Self::show_characters))
+            .on_action(cx.listener(Self::show_pages))
             .on_action(cx.listener(Self::show_shortcuts))
             .on_action(cx.listener(Self::show_preferences))
             .on_action(cx.listener(Self::create_theme_sheet))
@@ -2397,6 +2408,20 @@ impl Render for Workspace {
                                         .aria_toggled(toggled(self.count_open))
                                         .test_support(),
                                 )
+                                .when(pages_button, |d| {
+                                    d.child(
+                                        icon_button(
+                                            "pages-button",
+                                            icon("pages-button", "chrome/pages.svg", 18., 18., pages_open),
+                                            pages_open,
+                                        )
+                                        .aria_label(tr!("Pages & preview"))
+                                        .aria_toggled(toggled(pages_open))
+                                        .tooltip(tip(tr!("Pages & preview"), Box::new(ShowPages)))
+                                        .on_click(cx.listener(|this, _, w, cx| this.show_pages(&ShowPages, w, cx)))
+                                        .test_support(),
+                                    )
+                                })
                                 .when(characters_button, |d| {
                                     d.child(
                                         icon_button(

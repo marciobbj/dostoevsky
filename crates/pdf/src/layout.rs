@@ -79,8 +79,20 @@ pub enum Item {
     Rule { x1: f32, y: f32, x2: f32, width: f32, ink: Ink },
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PageKind {
+    TitlePage,
+    TableOfContents,
+    Dedication,
+    Epigraph,
+    Part,
+    #[default]
+    Body,
+}
+
 #[derive(Default)]
 pub struct Page {
+    pub kind: PageKind,
     pub items: Vec<Item>,
 }
 
@@ -519,6 +531,73 @@ fn paginate(blocks: &[Laid], drop: f32, height: f32) -> Vec<Vec<(usize, usize, f
     pages
 }
 
+/// Renders a slice of laid-out paragraphs onto `page` starting at `y_start` down from top margin `m`.
+fn place_blocks(page: &mut Page, laid: &[Laid], y_start: f32, m: f32, h: f32, cw: f32, x_offset: f32) -> f32 {
+    let mut y = y_start;
+    for (i, block) in laid.iter().enumerate() {
+        if i > 0 {
+            y += block.look.before as f32;
+        }
+        for line in &block.lines {
+            let baseline = h - m - y - (block.look.line as f32 - line.descent.round());
+            let shift = if block.look.align == Align::Center { (cw - line.indent - line.used) / 2. } else { 0. };
+            let from = m + x_offset + line.indent + shift;
+            let mut items: Vec<(Style, f32, Vec<Placed>)> = Vec::new();
+            for (style, glyphs, _) in &line.runs {
+                let mut split: Vec<(f32, Vec<Set>)> = Vec::new();
+                for g in glyphs {
+                    match split.last_mut() {
+                        Some((rise, set)) if (*rise - g.rise).abs() < EPS => set.push(*g),
+                        _ => split.push((g.rise, vec![*g])),
+                    }
+                }
+                for (rise, set) in split {
+                    let py = baseline + rise;
+                    let glyphs: Vec<Placed> = set.iter().map(|g| Placed { glyph: g.glyph, x: from + g.x, y: py, advance: g.advance }).collect();
+                    match items.last_mut() {
+                        Some((last, at, run)) if *last == *style && (*at - py).abs() < EPS => run.extend(glyphs),
+                        _ => items.push((*style, py, glyphs)),
+                    }
+                }
+            }
+            page.items.extend(items.into_iter().map(|(style, _, glyphs)| Item::Text(Run { style, glyphs })));
+            y += block.look.line as f32 + line.leading;
+        }
+        y += block.look.after as f32;
+    }
+    y
+}
+
+#[allow(clippy::too_many_arguments)]
+fn plain_para(text: &str, size: f64, line_mult: f64, align: Align, bold: bool, italic: bool, grey: bool, heading: bool, after: f64) -> Para {
+    Para {
+        look: ParaLook { align, first_indent: 0., head_indent: 0., before: 0., after, line: size * line_mult, hyphenate: false },
+        pieces: vec![(
+            text.replace('\n', "\u{2028}"),
+            RunLook { size, bold, italic, mono: false, heading, strike: false, underline: false, grey, kern: 0. },
+        )],
+        keep: false,
+    }
+}
+
+fn toc_entry_title(blocks: &[export::Block], fallback: &str, index: usize) -> String {
+    for b in blocks {
+        if let export::Block::Heading { inlines, .. } = b {
+            let t = export::ir::plain(inlines);
+            let t = t.trim();
+            if !t.is_empty() {
+                return t.to_string();
+            }
+        }
+    }
+    let fb = fallback.trim();
+    if !fb.is_empty() {
+        fb.to_string()
+    } else {
+        format!("{}", index + 1)
+    }
+}
+
 /// The book's pages: every glyph placed, in points, `y` up from the page's bottom edge.
 pub fn typeset(book: &Book, o: &Options, fonts: &Fonts, hyphenate: &dyn Fn(&str) -> Vec<usize>) -> Document {
     let (w, h) = o.paper.size();
@@ -529,46 +608,220 @@ pub fn typeset(book: &Book, o: &Options, fonts: &Fonts, hyphenate: &dyn Fn(&str)
     let family = st.family.clone();
     let manuscript = o.style == export::Style::Manuscript;
     let mut doc = Document { width: w, height: h, pages: Vec::new(), text: BTreeMap::new() };
-    let mut number = 0usize;
 
-    if o.title_page {
-        let mut page = Page::default();
-        let (title, author) = (book.title.trim(), book.author.trim());
-        if manuscript {
-            st.label(&mut page, author, &family, size, false, false, At::Left(m), m);
-            st.label(&mut page, &format!("about {} words", group(book.rounded_words())), &family, size, false, false, At::Right(w - m), m);
-            st.label(&mut page, &title.to_uppercase(), &family, size, false, false, At::Center, h / 2. - size * 2.);
-            if !author.is_empty() {
-                st.label(&mut page, &format!("by {author}"), &family, size, false, false, At::Center, h / 2.);
+    let chapters = book.blocks(o.chapter_titles);
+    // Pre-lay chapters so the Table of Contents knows exact page offsets before front matter is emitted.
+    struct LaidChapter {
+        part: Option<String>,
+        laid: Vec<Laid>,
+        pages: Vec<Vec<(usize, usize, f32)>>,
+    }
+    let mut body_chapters: Vec<LaidChapter> = Vec::with_capacity(chapters.len());
+    let mut toc_entries: Vec<(String, bool, usize)> = Vec::new(); // (title, is_part, body_page_offset)
+    let mut body_offset = 0usize;
+    for (ci, c) in chapters.iter().enumerate() {
+        if let Some(part) = &c.part {
+            let trimmed = part.trim();
+            if !trimmed.is_empty() {
+                toc_entries.push((trimmed.to_string(), true, body_offset));
             }
-        } else {
-            let heading = st.heading.clone().unwrap_or_else(|| family.clone());
-            let (_, title_height) = st.label(&mut page, title, &heading, size * 2.2, false, o.style == export::Style::Book, At::CenterWithin(cw), m + ch / 3.);
-            if !author.is_empty() {
-                st.label(&mut page, author, &family, size * 1.1, false, true, At::Center, m + ch / 3. + title_height + size * 1.5);
-            }
+            body_offset += 1;
         }
-        doc.pages.push(page);
-        number += 1;
+        let fallback = book.chapters.get(ci).map(|ch| ch.file_title.as_str()).unwrap_or("");
+        let title = toc_entry_title(&c.blocks, fallback, ci);
+        if c.blocks.is_empty() {
+            body_chapters.push(LaidChapter { part: c.part.clone(), laid: Vec::new(), pages: Vec::new() });
+            continue;
+        }
+        toc_entries.push((title, false, body_offset));
+        let laid: Vec<Laid> = compose::compose(&c.blocks, o).into_iter().map(|p| lay(&mut st, &p, cw, hyphenate)).collect();
+        let starts_with_heading = matches!(c.blocks.first(), Some(export::Block::Heading { .. }));
+        let drop = (ch * compose::opening_drop(o, starts_with_heading) as f32).round();
+        let pages = paginate(&laid, drop, ch);
+        body_offset += pages.len();
+        body_chapters.push(LaidChapter { part: c.part.clone(), laid, pages });
     }
 
-    for c in book.blocks(o.chapter_titles) {
+    // Decide active front-matter pages in user-configured order.
+    let order = if o.front.order.is_empty() { export::FrontPage::DEFAULT_ORDER.as_slice() } else { o.front.order.as_slice() };
+    let active_front: Vec<export::FrontPage> = order
+        .iter()
+        .copied()
+        .filter(|fp| match fp {
+            export::FrontPage::TitlePage => o.title_page,
+            export::FrontPage::TableOfContents => o.front.toc_page && !manuscript,
+            export::FrontPage::Dedication => o.front.dedication_page && !manuscript,
+            export::FrontPage::Epigraph => o.front.epigraph_page && !manuscript,
+        })
+        .collect();
+
+    let toc_row_h = size * 1.65;
+    let toc_head_space = size * 3.4;
+    let toc_first_cap = (((ch - toc_head_space) / toc_row_h).floor() as usize).max(1);
+    let toc_next_cap = ((ch / toc_row_h).floor() as usize).max(1);
+    let toc_page_count = if active_front.contains(&export::FrontPage::TableOfContents) {
+        if toc_entries.len() <= toc_first_cap {
+            1
+        } else {
+            1 + (toc_entries.len() - toc_first_cap).div_ceil(toc_next_cap)
+        }
+    } else {
+        0
+    };
+    let non_toc_front = active_front.iter().filter(|fp| **fp != export::FrontPage::TableOfContents).count();
+    let total_front_pages = non_toc_front + toc_page_count;
+
+    for fp in active_front {
+        match fp {
+            export::FrontPage::TitlePage => {
+                let mut page = Page { kind: PageKind::TitlePage, items: Vec::new() };
+                let (title, author) = (book.title.trim(), book.author.trim());
+                let (subtitle, byline) = (o.front.subtitle.trim(), o.front.byline.trim());
+                if manuscript {
+                    st.label(&mut page, author, &family, size, false, false, At::Left(m), m);
+                    st.label(&mut page, &format!("about {} words", group(book.rounded_words())), &family, size, false, false, At::Right(w - m), m);
+                    st.label(&mut page, &title.to_uppercase(), &family, size, false, false, At::Center, h / 2. - size * 2.);
+                    if !author.is_empty() {
+                        st.label(&mut page, &format!("by {author}"), &family, size, false, false, At::Center, h / 2.);
+                    }
+                } else {
+                    let heading = st.heading.clone().unwrap_or_else(|| family.clone());
+                    let has_subtitle = !subtitle.is_empty();
+                    let has_byline = !byline.is_empty();
+                    if !has_subtitle && !has_byline {
+                        let (_, title_height) = st.label(&mut page, title, &heading, size * 2.2, false, o.style == export::Style::Book, At::CenterWithin(cw), m + ch / 3.);
+                        if !author.is_empty() {
+                            st.label(&mut page, author, &family, size * 1.1, false, true, At::Center, m + ch / 3. + title_height + size * 1.5);
+                        }
+                    } else {
+                        let mut top_paras = Vec::new();
+                        if !title.is_empty() {
+                            top_paras.push(plain_para(title, (size * 2.05) as f64, 1.2, Align::Center, true, false, false, true, (size * 1.1) as f64));
+                        }
+                        if has_subtitle {
+                            top_paras.push(plain_para(subtitle, (size * 1.15) as f64, 1.35, Align::Center, false, true, true, false, 0.));
+                        }
+                        let laid_top: Vec<Laid> = top_paras.iter().map(|p| lay(&mut st, p, cw * 0.9, &|_| Vec::new())).collect();
+                        place_blocks(&mut page, &laid_top, ch * 0.30, m, h, cw * 0.9, cw * 0.05);
+
+                        let mut bottom_y = h - m - size * if has_byline { 4.2 } else { 2.4 };
+                        if !author.is_empty() {
+                            let (_, ah) = st.label(&mut page, author, &family, size * 1.05, true, false, At::Left(m), bottom_y);
+                            bottom_y += ah + size * 0.45;
+                        }
+                        if has_byline {
+                            st.label(&mut page, byline, &family, size * 0.85, false, false, At::Left(m), bottom_y);
+                        }
+                    }
+                }
+                doc.pages.push(page);
+            }
+            export::FrontPage::Dedication => {
+                let mut page = Page { kind: PageKind::Dedication, items: Vec::new() };
+                let body = o.front.dedication.trim();
+                if !body.is_empty() {
+                    let p = plain_para(body, (size * 1.05) as f64, 1.5, Align::Center, false, true, false, false, 0.);
+                    let laid = [lay(&mut st, &p, cw * 0.78, &|_| Vec::new())];
+                    place_blocks(&mut page, &laid, ch * 0.34, m, h, cw * 0.78, cw * 0.11);
+                }
+                doc.pages.push(page);
+            }
+            export::FrontPage::Epigraph => {
+                let mut page = Page { kind: PageKind::Epigraph, items: Vec::new() };
+                let quote = o.front.epigraph.trim();
+                let attr = o.front.epigraph_author.trim();
+                let mut paras = Vec::new();
+                if !quote.is_empty() {
+                    paras.push(plain_para(quote, (size * 1.18) as f64, 1.4, Align::Center, true, true, false, false, if attr.is_empty() { 0. } else { (size * 1.1) as f64 }));
+                }
+                if !attr.is_empty() {
+                    let formatted = if attr.starts_with('—') || attr.starts_with('-') { attr.to_string() } else { format!("— {attr}") };
+                    paras.push(plain_para(&formatted, (size * 0.95) as f64, 1.35, Align::Center, false, true, true, false, 0.));
+                }
+                if !paras.is_empty() {
+                    let width = cw * 0.82;
+                    let laid: Vec<Laid> = paras.iter().map(|p| lay(&mut st, p, width, &|_| Vec::new())).collect();
+                    let total_h: f32 = laid.iter().map(|b| tall_to(&laid, 0, 0, 0) + b.lines.iter().map(|l| b.look.line as f32 + l.leading).sum::<f32>() + b.look.after as f32).sum();
+                    let y_start = ((ch - total_h) * 0.44).max(ch * 0.14);
+                    place_blocks(&mut page, &laid, y_start, m, h, width, (cw - width) / 2.);
+                }
+                doc.pages.push(page);
+            }
+            export::FrontPage::TableOfContents => {
+                let toc_title = if o.front.toc_title.trim().is_empty() { "Contents" } else { o.front.toc_title.trim() };
+                let dot_w = st
+                    .fonts
+                    .resolve(&family, false, false)
+                    .map(|font| st.shaper.shape(".", 0, font, size * 0.95, 0.).iter().flat_map(|r| &r.glyphs).map(|g| g.advance).sum::<f32>())
+                    .unwrap_or(size * 0.3)
+                    .max(1.5);
+                let mut idx = 0usize;
+                for p_idx in 0..toc_page_count {
+                    let mut page = Page { kind: PageKind::TableOfContents, items: Vec::new() };
+                    let mut y = m;
+                    let cap = if p_idx == 0 {
+                        let (_, hh) = st.label(&mut page, toc_title, &family, size * 1.45, true, false, At::Center, y);
+                        y += hh + size * 1.6;
+                        toc_first_cap
+                    } else {
+                        toc_next_cap
+                    };
+                    let end = (idx + cap).min(toc_entries.len());
+                    for (entry_title, is_part, rel_offset) in &toc_entries[idx..end] {
+                        let page_num = (total_front_pages + rel_offset + 1).to_string();
+                        let row_size = size * 0.95;
+                        let (num_w, _) = st.label(&mut page, &page_num, &family, row_size, *is_part, false, At::Right(w - m), y);
+                        let max_title_w = (cw - num_w - size * 1.8).max(size * 4.);
+                        // Truncate long titles cleanly so they never collide with the page number.
+                        let mut shown = entry_title.clone();
+                        let title_w = |st: &mut Setting, s: &str| {
+                            st.fonts
+                                .resolve(&family, *is_part, false)
+                                .map(|font| st.shaper.shape(s, 0, font, row_size, 0.).iter().flat_map(|r| &r.glyphs).map(|g| g.advance).sum::<f32>())
+                                .unwrap_or(0.)
+                        };
+                        while title_w(&mut st, &shown) > max_title_w && shown.chars().count() > 4 {
+                            shown.pop();
+                            while shown.ends_with(' ') {
+                                shown.pop();
+                            }
+                            if title_w(&mut st, &format!("{shown}…")) <= max_title_w {
+                                shown.push('…');
+                                break;
+                            }
+                        }
+                        let (tw, _) = st.label(&mut page, &shown, &family, row_size, *is_part, false, At::Left(m), y);
+                        let gap_start = m + tw + size * 0.35;
+                        let gap_end = w - m - num_w - size * 0.45;
+                        if gap_end > gap_start + dot_w * 2. {
+                            let dots_n = ((gap_end - gap_start) / dot_w).floor() as usize;
+                            let dots: String = ".".repeat(dots_n);
+                            st.label(&mut page, &dots, &family, row_size, false, false, At::Left(gap_start), y);
+                        }
+                        y += toc_row_h;
+                    }
+                    idx = end;
+                    doc.pages.push(page);
+                }
+            }
+        }
+    }
+
+    let mut number = doc.pages.len();
+    for c in body_chapters {
         if let Some(part) = &c.part {
-            let mut page = Page::default();
+            let mut page = Page { kind: PageKind::Part, items: Vec::new() };
             st.label(&mut page, &part.trim().to_uppercase(), &family, size, false, false, At::Center, m + ch / 3.);
             doc.pages.push(page);
             number += 1;
         }
-        if c.blocks.is_empty() {
+        if c.pages.is_empty() {
             continue;
         }
-        let laid: Vec<Laid> = compose::compose(&c.blocks, o).into_iter().map(|p| lay(&mut st, &p, cw, hyphenate)).collect();
-        let starts_with_heading = matches!(c.blocks.first(), Some(export::Block::Heading { .. }));
-        let drop = (ch * compose::opening_drop(o, starts_with_heading) as f32).round();
-        for lines in paginate(&laid, drop, ch) {
-            let mut page = Page::default();
+        for lines in c.pages {
+            let mut page = Page { kind: PageKind::Body, items: Vec::new() };
             for (i, li, top) in lines {
-                let (block, line) = (&laid[i], &laid[i].lines[li]);
+                let (block, line) = (&c.laid[i], &c.laid[i].lines[li]);
                 let baseline = h - m - top - (block.look.line as f32 - line.descent.round());
                 let shift = if block.look.align == Align::Center { (cw - line.indent - line.used) / 2. } else { 0. };
                 let from = m + line.indent + shift;
@@ -850,5 +1103,43 @@ mod tests {
             let letters = (0..doc.pages.len()).flat_map(|p| doc.rows(p)).map(|r| r.text).collect::<String>();
             assert_eq!(clean(&letters), clean(&want), "{style:?}: every character comes out once, in order");
         }
+    }
+
+    #[test]
+    fn front_matter_pages_and_toc_match_actual_page_numbers() {
+        let mut o = opts(Style::Book);
+        o.title_page = true;
+        o.page_numbers = true;
+        o.front.subtitle = "A novel of light".into();
+        o.front.byline = "By Spirit Elian".into();
+        o.front.toc_page = true;
+        o.front.toc_title = "Sumário".into();
+        o.front.epigraph_page = true;
+        o.front.epigraph = "We grow used to miracles.".into();
+        o.front.epigraph_author = "Elian".into();
+        o.front.order = vec![export::FrontPage::TitlePage, export::FrontPage::TableOfContents, export::FrontPage::Epigraph];
+
+        let mut b = book(&format!("# Prefácio\n\n{PARA}\n"));
+        b.chapters.push(Chapter { markdown: format!("# Capítulo Um\n\n{PARA}\n"), ..Default::default() });
+        let doc = typeset(&b, &o, &bundled(), &|_| Vec::new());
+
+        assert_eq!(doc.pages.len(), 5, "title, toc, epigraph, preface, chapter one");
+        assert_eq!(doc.pages[0].kind, super::PageKind::TitlePage);
+        assert_eq!(doc.pages[1].kind, super::PageKind::TableOfContents);
+        assert_eq!(doc.pages[2].kind, super::PageKind::Epigraph);
+        assert_eq!(doc.pages[3].kind, super::PageKind::Body);
+        assert_eq!(doc.pages[4].kind, super::PageKind::Body);
+
+        // TOC lists Preface on page 4 and Chapter One on page 5 with dotted leaders.
+        let toc_rows = doc.rows(1);
+        assert_eq!(toc_rows[0].text, "Sumário");
+        assert!(toc_rows[1].text.starts_with("Prefácio") && toc_rows[1].text.ends_with("4"), "{toc_rows:?}");
+        assert!(toc_rows[1].text.contains("..."), "dotted leader: {:?}", toc_rows[1]);
+        assert!(toc_rows[2].text.starts_with("Capítulo Um") && toc_rows[2].text.ends_with("5"), "{toc_rows:?}");
+
+        // Actual printed page numbers on body pages match the TOC.
+        assert_eq!(doc.rows(3).last().unwrap().text, "4");
+        assert_eq!(doc.rows(4).last().unwrap().text, "5");
+        assert!(rows_all_inside(&doc));
     }
 }

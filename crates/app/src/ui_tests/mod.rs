@@ -14,6 +14,7 @@ mod layout;
 mod menu_bar;
 mod ghosts;
 mod overflow;
+mod pages;
 mod panel_foot;
 mod panels;
 mod paragraphs;
@@ -866,6 +867,7 @@ impl Ui {
                 Sheet::NewProject(_) => "new-project",
                 Sheet::ProjectType(_) => "project-type",
                 Sheet::Characters(_) => "characters",
+                Sheet::Pages(_) => "pages",
             })
         })
     }

@@ -40,6 +40,8 @@ mod memory;
 mod model;
 mod os_text;
 mod overflow;
+mod pages;
+mod pages_ui;
 mod panel_foot;
 mod panels;
 mod pdf;

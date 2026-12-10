@@ -36,6 +36,7 @@ pub enum Sheet {
     NewProject(Box<crate::project_sheets::NewProjectForm>),
     ProjectType(crate::project_sheets::FirstOpen),
     Characters(Box<crate::characters_ui::CharacterEditor>),
+    Pages(Box<crate::pages_ui::PagesStudio>),
 }
 
 impl Sheet {
@@ -45,6 +46,10 @@ impl Sheet {
 
     fn wide(&self) -> bool {
         matches!(self, Sheet::Characters(_))
+    }
+
+    fn full(&self) -> bool {
+        matches!(self, Sheet::Pages(_))
     }
 }
 
@@ -446,6 +451,7 @@ impl Workspace {
 
     pub fn close_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.flush_characters();
+        self.flush_pages();
         self.sheet = None;
         crate::assist::close_menu(cx);
         self.model_search = None;
@@ -525,12 +531,16 @@ impl Workspace {
                 self.render_first_open(form, cx)
             }
             Sheet::Characters(_) => self.render_characters(window, cx),
+            Sheet::Pages(_) => self.render_pages(window, cx),
         };
         let compact = self.sheet.as_ref().is_some_and(Sheet::compact);
         let wide = self.sheet.as_ref().is_some_and(Sheet::wide);
+        let full = self.sheet.as_ref().is_some_and(Sheet::full);
         let width = window.viewport_size().width;
         let inset = if compact {
             ((width - px(720.)) / 2.).max(px(24.))
+        } else if full {
+            px(22.)
         } else if wide {
             ((width - px(1080.)) / 2.).clamp(px(24.), px(120.))
         } else {
@@ -578,8 +588,8 @@ impl Workspace {
                     div()
                         .id("sheet")
                         .absolute()
-                        .top(px(if compact { 58. } else { 54. }))
-                        .when(!compact, |d| d.bottom(px(46.)))
+                        .top(px(if compact { 58. } else if full { 44. } else { 54. }))
+                        .when(!compact, |d| d.bottom(px(if full { 24. } else { 46. })))
                         .left(inset)
                         .right(inset)
                         .flex()

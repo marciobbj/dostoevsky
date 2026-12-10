@@ -12,7 +12,7 @@ pub mod zip;
 use std::ops::Range;
 
 pub use ir::{Block, Inline, Run};
-pub use style::{Align, ChapterTitles, Options, Paper, Paragraphs, Style, Text};
+pub use style::{Align, ChapterTitles, FrontMatter, FrontPage, Options, Paper, Paragraphs, Style, Text};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Book {

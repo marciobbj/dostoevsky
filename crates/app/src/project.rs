@@ -182,6 +182,9 @@ pub const CUTS_FILE: &str = "cuts.md";
 /// A project's cast of characters at the root.
 pub const CHARACTERS_FILE: &str = "characters.json";
 
+/// A project's export page types and front-matter setup at the root.
+pub const PAGES_FILE: &str = "pages.json";
+
 /// The older cuts file: read while there is no `cuts.md`, renamed to it on the first write.
 pub const DRAWER_FILE: &str = "drawer.md";
 
@@ -191,6 +194,10 @@ pub fn drawer_path(root: &Path) -> PathBuf {
 
 pub fn characters_path(root: &Path) -> PathBuf {
     root.join(CHARACTERS_FILE)
+}
+
+pub fn pages_path(root: &Path) -> PathBuf {
+    root.join(PAGES_FILE)
 }
 
 pub fn old_drawer_path(root: &Path) -> PathBuf {

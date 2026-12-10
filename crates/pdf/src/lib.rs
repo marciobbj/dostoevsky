@@ -13,7 +13,7 @@ use std::sync::Arc;
 use export::{Book, Options};
 
 pub use font::Fonts;
-pub use layout::Document;
+pub use layout::{Document, PageKind};
 pub use raster::Bitmap;
 
 /// A book's pages: the file, and how they were laid out (for the preview's bitmaps).

@@ -854,6 +854,7 @@ impl AssetSource for Assets {
             "chrome/robot.svg" => include_bytes!("../assets/chrome/robot.svg"),
             "chrome/comment.svg" => include_bytes!("../assets/chrome/comment.svg"),
             "chrome/characters.svg" => include_bytes!("../assets/chrome/characters.svg"),
+            "chrome/pages.svg" => include_bytes!("../assets/chrome/pages.svg"),
             "chrome/axe.svg" => include_bytes!("../assets/chrome/axe.svg"),
             "chrome/spinner.svg" => include_bytes!("../assets/chrome/spinner.svg"),
             "chrome/menu.svg" => include_bytes!("../assets/chrome/menu.svg"),

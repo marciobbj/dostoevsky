@@ -68,7 +68,7 @@ impl Text {
     }
 
     pub fn book(paper: Paper) -> Text {
-        let size = if paper == Paper::A5 { 11. } else { 12. };
+        let size = if matches!(paper, Paper::A5 | Paper::Trade | Paper::Pocket) { 11. } else { 12. };
         Text { font: "Iowan Old Style".into(), size, line_spacing: 1.35, align: Align::Justified, hyphenate: true, paragraphs: Paragraphs::Indented, heading_font: None }
     }
 
@@ -106,10 +106,12 @@ pub enum Paper {
     A4,
     Letter,
     A5,
+    Trade,
+    Pocket,
 }
 
 impl Paper {
-    pub const ALL: [Paper; 3] = [Paper::A4, Paper::Letter, Paper::A5];
+    pub const ALL: [Paper; 5] = [Paper::A4, Paper::Letter, Paper::A5, Paper::Trade, Paper::Pocket];
 
     /// In points.
     pub fn size(self) -> (f32, f32) {
@@ -117,6 +119,10 @@ impl Paper {
             Paper::A4 => (595.28, 841.89),
             Paper::Letter => (612., 792.),
             Paper::A5 => (419.53, 595.28),
+            // 6 × 9 in (standard trade paperback).
+            Paper::Trade => (432., 648.),
+            // 5 × 8 in (pocket book).
+            Paper::Pocket => (360., 576.),
         }
     }
 
@@ -125,6 +131,8 @@ impl Paper {
         match self {
             Paper::A4 | Paper::Letter => 72.,
             Paper::A5 => 54.,
+            Paper::Trade => 58.,
+            Paper::Pocket => 48.,
         }
     }
 
@@ -133,6 +141,8 @@ impl Paper {
             Paper::A4 => "a4",
             Paper::Letter => "letter",
             Paper::A5 => "a5",
+            Paper::Trade => "trade",
+            Paper::Pocket => "pocket",
         }
     }
 
@@ -145,6 +155,70 @@ impl Paper {
             Paper::A4 => "A4",
             Paper::Letter => "Letter",
             Paper::A5 => "A5",
+            Paper::Trade => "6×9\"",
+            Paper::Pocket => "5×8\"",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FrontPage {
+    TitlePage,
+    TableOfContents,
+    Dedication,
+    Epigraph,
+}
+
+impl FrontPage {
+    pub const DEFAULT_ORDER: [FrontPage; 4] = [
+        FrontPage::TitlePage,
+        FrontPage::TableOfContents,
+        FrontPage::Dedication,
+        FrontPage::Epigraph,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            FrontPage::TitlePage => "title",
+            FrontPage::TableOfContents => "toc",
+            FrontPage::Dedication => "dedication",
+            FrontPage::Epigraph => "epigraph",
+        }
+    }
+
+    pub fn from_key(k: &str) -> Option<FrontPage> {
+        Self::DEFAULT_ORDER.into_iter().find(|p| p.key() == k)
+    }
+}
+
+/// Optional editorial front-matter pages for PDF/print and book exports.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FrontMatter {
+    pub subtitle: String,
+    pub byline: String,
+    pub dedication_page: bool,
+    pub dedication: String,
+    pub epigraph_page: bool,
+    pub epigraph: String,
+    pub epigraph_author: String,
+    pub toc_page: bool,
+    pub toc_title: String,
+    pub order: Vec<FrontPage>,
+}
+
+impl Default for FrontMatter {
+    fn default() -> Self {
+        FrontMatter {
+            subtitle: String::new(),
+            byline: String::new(),
+            dedication_page: false,
+            dedication: String::new(),
+            epigraph_page: false,
+            epigraph: String::new(),
+            epigraph_author: String::new(),
+            toc_page: false,
+            toc_title: String::new(),
+            order: FrontPage::DEFAULT_ORDER.to_vec(),
         }
     }
 }
@@ -173,6 +247,8 @@ pub struct Options {
     pub chapter_titles: ChapterTitles,
     /// ePub: a cover image, as (bytes, MIME type).
     pub cover: Option<(Vec<u8>, String)>,
+    /// Book front-matter pages (subtitle, byline, dedication, epigraph, PDF table of contents).
+    pub front: FrontMatter,
 }
 
 impl Options {
@@ -189,6 +265,7 @@ impl Options {
             contents: true,
             chapter_titles: ChapterTitles::Headings,
             cover: None,
+            front: FrontMatter::default(),
         }
     }
 }

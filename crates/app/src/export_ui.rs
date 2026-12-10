@@ -250,6 +250,7 @@ pub struct ExportForm {
     pub page_book: Book,
     pub whole: Option<Book>,
     pub preview: Preview,
+    pub front: export::FrontMatter,
     memory: Memory,
     _subs: Vec<Subscription>,
 }
@@ -271,7 +272,7 @@ impl ExportForm {
     }
 }
 
-fn default_text(style: Style, paper: Paper, p: &Prefs) -> Text {
+pub(crate) fn default_text(style: Style, paper: Paper, p: &Prefs) -> Text {
     match style {
         Style::Manuscript => Text::manuscript(),
         Style::Book => Text::book(paper),
@@ -345,7 +346,7 @@ impl Workspace {
         self.export_page_book(cx)
     }
 
-    fn export_page_book(&self, cx: &App) -> Book {
+    pub(crate) fn export_page_book(&self, cx: &App) -> Book {
         let m = self.model.read(cx);
         let file_title = m.path.as_deref().map(title_from_name).unwrap_or_default();
         let mut b = Book { chapters: vec![chapter_of(final_of(&m.doc), file_title, None)], ..Default::default() };
@@ -354,7 +355,7 @@ impl Workspace {
     }
 
     /// Unsaved words included; no notes, no drawer.
-    fn export_whole_book(&self, cx: &App) -> Option<Book> {
+    pub(crate) fn export_whole_book(&self, cx: &App) -> Option<Book> {
         let p = self.project.as_ref().filter(|p| p.tree.kind == Kind::Book)?;
         let page = self.model.read(cx);
         let mut chapters = Vec::new();
@@ -452,6 +453,10 @@ impl Workspace {
             }));
         }
         let whole_book = whole.is_some() && (memory.whole_book || (from_panel && first));
+        let page_setup = crate::pages::storage_path(self.project_root(), self.model.read(cx).path.as_deref())
+            .filter(|p| p.exists())
+            .map(|p| crate::pages::PageSetup::load(&p));
+        let front = page_setup.as_ref().map(|s| s.to_front_matter()).unwrap_or_default();
         let form = ExportForm {
             whole_book,
             format,
@@ -460,7 +465,7 @@ impl Workspace {
             text_open: false,
             font_open: false,
             paper,
-            title_page: memory.title_page.unwrap_or(style == Style::Manuscript),
+            title_page: memory.title_page.unwrap_or_else(|| page_setup.as_ref().map_or(style == Style::Manuscript, |s| s.title_page)),
             page_numbers: memory.page_numbers.unwrap_or(true),
             comments: memory.comments,
             my_comments: memory.my_comments,
@@ -472,6 +477,7 @@ impl Workspace {
             page_book,
             whole,
             preview: Preview::default(),
+            front,
             memory,
             _subs: subs,
         };
@@ -575,6 +581,7 @@ impl Workspace {
         o.contents = f.contents;
         o.chapter_titles = f.chapter_titles();
         o.cover = f.cover.as_ref().map(|(_, b, m)| (b.clone(), m.clone()));
+        o.front = f.front.clone();
         if preview && f.format == Format::Epub {
             // An ebook previews as a small page in its own font; the reader picks theirs.
             o.paper = Paper::A5;
@@ -1476,7 +1483,7 @@ fn set_style(f: &mut ExportForm, style: Style, p: &Prefs) {
 /// Wide enough for a sharp page on a Retina screen.
 const PREVIEW_PX: u32 = 1100;
 
-fn render_image(b: crate::pdf::Bitmap) -> Arc<RenderImage> {
+pub(crate) fn render_image(b: crate::pdf::Bitmap) -> Arc<RenderImage> {
     let buf = image::RgbaImage::from_raw(b.width, b.height, b.bgra).unwrap_or_else(|| image::RgbaImage::new(1, 1));
     Arc::new(RenderImage::new(vec![image::Frame::new(buf)]))
 }
