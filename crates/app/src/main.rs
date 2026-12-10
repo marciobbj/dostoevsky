@@ -19,6 +19,7 @@ mod cuts;
 mod cuts_panel;
 mod drag;
 mod dates;
+mod demo;
 mod drawer;
 mod effects;
 mod export_ui;
@@ -536,6 +537,7 @@ fn register_actions(cx: &mut App) {
     app_action(cx, |a: &CreateThemeSheet, cx| in_active_workspace(cx, |ws, window, cx| ws.create_theme_sheet(a, window, cx)));
     app_action(cx, |_: &About, cx| about::show(cx));
     app_action(cx, |_: &ShowWelcome, cx| welcome::open(cx));
+    app_action(cx, |_: &OpenDemoProject, cx| demo::open(cx));
     app_action(cx, |_: &ShowWhatsNew, cx| {
         if let Some(note) = whats_new::current() {
             whats_new::show(note, cx);

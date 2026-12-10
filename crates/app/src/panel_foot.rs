@@ -265,11 +265,18 @@ impl Workspace {
                     .test_support(),
             );
         }
-        list = list.child(div().h(px(6.)).flex_none()).child(
-            add("new-project", tr!("+ new project…").into())
-                .on_click(|_, w, cx| w.dispatch_action(Box::new(NewProject), cx))
-                .test_support(),
-        );
+        list = list
+            .child(div().h(px(6.)).flex_none())
+            .child(
+                add("new-project", tr!("+ new project…").into())
+                    .on_click(|_, w, cx| w.dispatch_action(Box::new(NewProject), cx))
+                    .test_support(),
+            )
+            .child(
+                add("open-demo-project", tr!("+ open demo project").into())
+                    .on_click(|_, w, cx| w.dispatch_action(Box::new(OpenDemoProject), cx))
+                    .test_support(),
+            );
 
         let summary = trn!("{count} word", "{count} words", words, count = crate::sheets::group_thousands(words));
         let strip = crate::panels::strip_at_top(self.tab_strip(side, cx));

@@ -1511,5 +1511,7 @@
   "Subtitle (optional)": "Subtítulo (opcional)",
   "Table of contents": "Índice",
   "Zoom in": "Acercar",
-  "Zoom out": "Alejar"
+  "Zoom out": "Alejar",
+  "Open Demo Project": "Abrir proyecto de demostración",
+  "+ open demo project": "+ abrir proyecto de demostración"
 }

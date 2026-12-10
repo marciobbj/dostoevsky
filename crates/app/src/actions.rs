@@ -174,6 +174,7 @@ actions!(
         OpenKeymapFile,
         NewLooseDocument,
         NewProject,
+        OpenDemoProject,
         ProjectSettings,
         OpenEnclosingFolder,
         ToggleProject,
@@ -846,6 +847,7 @@ pub fn menus(recent: &[std::path::PathBuf], prefs: &Prefs, project: Option<crate
     };
     let help_items = vec![
         MenuItem::action(tr!("Welcome to Dostoevsky"), ShowWelcome),
+        MenuItem::action(tr!("Open Demo Project"), OpenDemoProject),
     ]
     .into_iter()
     .chain(crate::whats_new::current().map(|note| MenuItem::action(note.menu_label(), ShowWhatsNew)))

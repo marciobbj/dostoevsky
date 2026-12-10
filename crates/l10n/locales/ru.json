@@ -1606,5 +1606,7 @@
   "Subtitle (optional)": "Подзаголовок (необязательно)",
   "Table of contents": "Содержание",
   "Zoom in": "Увеличить",
-  "Zoom out": "Уменьшить"
+  "Zoom out": "Уменьшить",
+  "Open Demo Project": "Открыть демо-проект",
+  "+ open demo project": "+ открыть демо-проект"
 }
