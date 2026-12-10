@@ -72,6 +72,8 @@ pub(crate) fn set_prefs(cx: &mut App, f: impl FnOnce(&mut Prefs)) {
             l10n::set_for_thread(Some(p.ui_language()));
         } else {
             l10n::set(p.ui_language());
+            #[cfg(not(target_os = "macos"))]
+            crate::spell::Spelling::init(cx);
         }
     }
     let cuts_changed = crate::prefs::publish(&p);

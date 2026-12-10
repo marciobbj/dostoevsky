@@ -235,7 +235,14 @@ fn open(dic: &Path) -> Result<(spellbook::Dictionary, HashSet<char>), String> {
     let dic_bytes = std::fs::read(dic).map_err(|e| e.to_string())?;
     let encoding = encoding_of(&aff_bytes)?;
     let decode = |bytes: &[u8]| encoding.decode(bytes).0.into_owned();
-    let (aff, dic) = (decode(&aff_bytes), decode(&dic_bytes));
+    let (mut aff, dic) = (decode(&aff_bytes), decode(&dic_bytes));
+    // Single-byte dictionaries (like VERO pt_BR in ISO8859-1) often omit `FLAG` and use high
+    // bytes (`0x80..=0xFF`) as single-char flags (`FORBIDDENWORD ý`, `SFX À ...`). Once decoded
+    // to UTF-8, `spellbook`'s default `FlagType::Short` reads raw UTF-8 bytes instead of chars,
+    // making every `À..ÿ` flag collide on lead byte `0xC3` with `FORBIDDENWORD ý`.
+    if encoding != encoding_rs::UTF_8 && !aff.lines().any(|l| l.split_whitespace().next() == Some("FLAG")) {
+        aff.insert_str(0, "FLAG UTF-8\n");
+    }
     let letters = aff.lines().find_map(|l| l.strip_prefix("TRY")).map(|t| t.trim().to_lowercase().chars().collect()).unwrap_or_default();
     let dict = spellbook::Dictionary::new(&aff, &dic).map_err(|e| e.to_string())?;
     Ok((dict, letters))
@@ -368,5 +375,18 @@ mod tests {
         assert_eq!(encoding_of(b"SET microsoft-cp1251\n").unwrap(), encoding_rs::WINDOWS_1251);
         assert_eq!(encoding_of(b"TRY a\n").unwrap(), encoding_rs::UTF_8);
         assert!(encoding_of(b"SET ISCII-DEVANAGARI\n").is_err());
+    }
+
+    #[test]
+    fn single_byte_dictionary_non_ascii_flags_do_not_collide() {
+        let d = dir("latin1-flags");
+        // Mirrors VERO pt_BR: SET ISO8859-1, no FLAG line, and high-byte flags whose UTF-8
+        // encodings all start with 0xC3 (À, Â, ý).
+        let (aff, _, _) = encoding_rs::WINDOWS_1252.encode("SET ISO8859-1\nTRY aeioubcdfghjklmnpqrstvwxyz\nFORBIDDENWORD ý\nSFX À Y 1\nSFX À ar a ar\nSFX Â Y 1\nSFX Â 0 s .\n");
+        let (dic, _, _) = encoding_rs::WINDOWS_1252.encode("3\ncasar/À\ndia/Â\nproibida/ý\n");
+        put(&d.0, "pt_BR", &aff, &dic);
+        let speller = Hunspell::load(std::slice::from_ref(&d.0), &["pt_BR".into()], None).unwrap();
+        assert_eq!(wrong(&speller, "casar casa dia dias"), Vec::<String>::new());
+        assert_eq!(wrong(&speller, "proibida caza"), ["proibida", "caza"]);
     }
 }
