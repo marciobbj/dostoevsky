@@ -790,6 +790,7 @@ impl Workspace {
                             d.child(
                                 div()
                                     .id("cuts-empty")
+                                    .px(px(8.))
                                     .text_color(c(theme::faint()))
                                     .text_size(px(12.))
                                     .child(tr!("What you cut waits here, with its place. {cut} fades the text where it was; {stash} leaves no trace.", stash = crate::os_text::key("⇧⌘X"), cut = crate::os_text::key("⌘X")))
@@ -799,6 +800,7 @@ impl Workspace {
                 )
                 .child(
                     div()
+                        .pl(px(8.))
                         .text_size(px(11.))
                         .text_color(if hot { c(theme::accent()) } else { c(theme::faint()) })
                         .child(if hot { tr!("release to cut it here · {alt} keeps it on the page", alt = crate::os_text::key("⌥")) } else { tr!("{paste} or drag to use · {put_back} puts back", paste = crate::os_text::key("⌘V"), put_back = crate::os_text::key("⌘/")) }),
