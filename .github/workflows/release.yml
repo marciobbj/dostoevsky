@@ -20,7 +20,7 @@ on:
         description: 'The release tag, already pushed (vX.Y.Z)'
         required: true
       windows_only:
-        description: 'Only Windows: the release and its .dmg already exist'
+        description: 'Only Windows: build the Windows .msi (creates a draft release if needed)'
         type: boolean
         default: false
       linux_only:
@@ -145,6 +145,7 @@ jobs:
         run: |
           v="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
           [ "v$v" = "$TAG" ] || { echo "::error::tag $TAG, Cargo.toml says $v"; exit 1; }
+          echo "VERSION=$v" >> "$GITHUB_ENV"
 
       - name: Rust toolchain (rust-toolchain.toml)
         run: rustup toolchain install
@@ -166,7 +167,11 @@ jobs:
       - name: Attach it to the draft release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" target/bundle/Dostoevsky-*-x64.msi --clobber
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --draft --verify-tag --title "Dostoevsky $VERSION" --generate-notes
+          fi
+          gh release upload "$TAG" target/bundle/Dostoevsky-*-x64.msi --clobber
 
   linux:
     needs: dmg
