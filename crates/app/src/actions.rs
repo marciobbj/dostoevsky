@@ -120,6 +120,7 @@ actions!(
         AddComment,
         DeleteComment,
         DeleteAllComments,
+        ShowCharacters,
     ]
 );
 
@@ -401,6 +402,7 @@ fn mac_bindings() -> Vec<(&'static str, Option<&'static str>, Box<dyn Action>)> 
         ("alt-cmd-p", None, Box::new(Print) as Box<dyn Action>),
         ("enter", Some("Export"), Box::new(Confirm) as Box<dyn Action>),
         ("cmd-shift-k", None, Box::new(ShowShortcuts) as Box<dyn Action>),
+        ("cmd-shift-b", None, Box::new(ShowCharacters) as Box<dyn Action>),
         ("alt-cmd-m", None, Box::new(AddComment) as Box<dyn Action>),
         ("cmd-backspace", Some("TextView && Comment"), Box::new(DeleteComment) as Box<dyn Action>),
         // While the alternatives panel is open these win over the text's ⌥↑ / ⌥↓.
@@ -541,6 +543,7 @@ pub fn shortcut_groups() -> Vec<ShortcutGroup> {
                 (tr!("Previous file"), Box::new(PreviousFile)),
                 (tr!("Next file"), Box::new(NextFile)),
                 (tr!("Find in the project"), Box::new(FindInProject)),
+                (tr!("Characters"), Box::new(ShowCharacters)),
                 (crate::os_text::move_to_trash(), Box::new(ListTrash)),
             ],
         ),
@@ -709,6 +712,7 @@ pub fn menus(recent: &[std::path::PathBuf], prefs: &Prefs, project: Option<crate
         MenuItem::action(tr!("Typewriter Scrolling"), ToggleTypewriter).checked(prefs.typewriter),
         MenuItem::action(tr!("Private Mode"), TogglePrivate).checked(prefs.private_mode),
         MenuItem::action(tr!("Cuts"), ToggleOverflow),
+        MenuItem::action(tr!("Characters…"), ShowCharacters),
         MenuItem::action(tr!("Reset Panel Layout"), ResetPanelLayout),
         MenuItem::action(tr!("Markdown Source"), ViewSource),
         MenuItem::separator(),

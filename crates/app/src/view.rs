@@ -827,6 +827,8 @@ pub struct TextView {
     /// Faded words drawn after the text (what may follow `??`).
     pub hint_after: SharedString,
     pub quiet_when_empty: bool,
+    /// In `Mode::Field`, keeps newlines and vertical cursor movement instead of submitting on Return.
+    pub multiline: bool,
     a11y_value: SharedString,
     cache: RefCell<HashMap<u64, Rc<ShapedLine>>>,
     /// The hyphenation language, with the text length and first-line hash it was read from.
@@ -926,6 +928,7 @@ impl TextView {
             placeholder: SharedString::default(),
             hint_after: SharedString::default(),
             quiet_when_empty: false,
+            multiline: false,
             a11y_value: SharedString::default(),
             cache: RefCell::new(HashMap::new()),
             text_lang: None,
@@ -1195,7 +1198,7 @@ impl TextView {
             return;
         }
         let range = self.marked.take().unwrap_or(self.sel.clone());
-        if self.mode == Mode::Field {
+        if self.mode == Mode::Field && !self.multiline {
             text = text.replace('\n', " ");
         }
         let mut range = range;
@@ -1659,7 +1662,7 @@ impl TextView {
     }
 
     fn move_up(&mut self, _: &MoveUp, _: &mut Window, cx: &mut Context<Self>) {
-        if self.mode == Mode::Field {
+        if self.mode == Mode::Field && !self.multiline {
             cx.emit(ViewEvent::Arrow(-1));
             return;
         }
@@ -1674,7 +1677,7 @@ impl TextView {
     }
 
     fn move_down(&mut self, _: &MoveDown, _: &mut Window, cx: &mut Context<Self>) {
-        if self.mode == Mode::Field {
+        if self.mode == Mode::Field && !self.multiline {
             cx.emit(ViewEvent::Arrow(1));
             return;
         }
@@ -2051,7 +2054,7 @@ impl TextView {
     }
 
     fn newline(&mut self, _: &Newline, _: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.mode, Mode::Field | Mode::Comment(_)) {
+        if (self.mode == Mode::Field && !self.multiline) || matches!(self.mode, Mode::Comment(_)) {
             cx.emit(ViewEvent::Confirm);
             return;
         }
@@ -2115,7 +2118,7 @@ impl TextView {
     }
 
     fn line_break(&mut self, _: &LineBreak, _: &mut Window, cx: &mut Context<Self>) {
-        if self.mode == Mode::Field {
+        if self.mode == Mode::Field && !self.multiline {
             cx.emit(ViewEvent::Confirm);
             return;
         }
@@ -2962,12 +2965,13 @@ impl Render for TextView {
             }
             Mode::Cut(_) => ctx.add("Note"),
             Mode::Comment(_) => ctx.add("Comment"),
-            Mode::Field => ctx.add("Field"),
+            Mode::Field if !self.multiline => ctx.add("Field"),
+            Mode::Field => ctx.add("MultilineField"),
         }
         let mut el = div()
             .id("text-view")
             .role(match self.mode {
-                Mode::Field => Role::TextInput,
+                Mode::Field if !self.multiline => Role::TextInput,
                 _ => Role::MultilineTextInput,
             })
             .aria_label(match self.mode {

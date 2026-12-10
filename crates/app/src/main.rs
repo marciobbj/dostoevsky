@@ -9,6 +9,8 @@ mod actions;
 mod ai_prefs;
 mod assist;
 mod bookmarks;
+mod characters;
+mod characters_ui;
 mod clipboard;
 mod comments;
 mod context_menu;

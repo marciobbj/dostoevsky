@@ -1,6 +1,7 @@
 mod about;
 pub(crate) mod ai;
 mod alternatives;
+mod characters;
 mod comments;
 mod context_menu;
 mod cuts;
@@ -864,6 +865,7 @@ impl Ui {
                 Sheet::Detached => "detached",
                 Sheet::NewProject(_) => "new-project",
                 Sheet::ProjectType(_) => "project-type",
+                Sheet::Characters(_) => "characters",
             })
         })
     }

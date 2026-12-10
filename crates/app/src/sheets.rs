@@ -35,11 +35,16 @@ pub enum Sheet {
     Detached,
     NewProject(Box<crate::project_sheets::NewProjectForm>),
     ProjectType(crate::project_sheets::FirstOpen),
+    Characters(Box<crate::characters_ui::CharacterEditor>),
 }
 
 impl Sheet {
     fn compact(&self) -> bool {
         matches!(self, Sheet::NewProject(_) | Sheet::ProjectType(_))
+    }
+
+    fn wide(&self) -> bool {
+        matches!(self, Sheet::Characters(_))
     }
 }
 
@@ -440,6 +445,7 @@ impl Workspace {
     }
 
     pub fn close_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.flush_characters();
         self.sheet = None;
         crate::assist::close_menu(cx);
         self.model_search = None;
@@ -518,10 +524,18 @@ impl Workspace {
                 let form = form.clone();
                 self.render_first_open(form, cx)
             }
+            Sheet::Characters(_) => self.render_characters(window, cx),
         };
         let compact = self.sheet.as_ref().is_some_and(Sheet::compact);
+        let wide = self.sheet.as_ref().is_some_and(Sheet::wide);
         let width = window.viewport_size().width;
-        let inset = if compact { ((width - px(720.)) / 2.).max(px(24.)) } else { sheet_inset(width) };
+        let inset = if compact {
+            ((width - px(720.)) / 2.).max(px(24.))
+        } else if wide {
+            ((width - px(1080.)) / 2.).clamp(px(24.), px(120.))
+        } else {
+            sheet_inset(width)
+        };
         let mut ctx = KeyContext::new_with_defaults();
         ctx.add("Sheet");
         // An open Preferences menu: a click anywhere else only closes it, and nothing under it hovers.

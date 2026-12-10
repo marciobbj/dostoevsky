@@ -179,11 +179,18 @@ pub const SETTINGS_FILE: &str = ".dostoevsky";
 /// Every chapter's cuts in one Dostoevsky file at the root; it never shows in the list.
 pub const CUTS_FILE: &str = "cuts.md";
 
+/// A project's cast of characters at the root.
+pub const CHARACTERS_FILE: &str = "characters.json";
+
 /// The older cuts file: read while there is no `cuts.md`, renamed to it on the first write.
 pub const DRAWER_FILE: &str = "drawer.md";
 
 pub fn drawer_path(root: &Path) -> PathBuf {
     root.join(CUTS_FILE)
+}
+
+pub fn characters_path(root: &Path) -> PathBuf {
+    root.join(CHARACTERS_FILE)
 }
 
 pub fn old_drawer_path(root: &Path) -> PathBuf {

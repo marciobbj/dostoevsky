@@ -234,6 +234,7 @@ impl Workspace {
                         this.autosave(window, cx);
                     }
                     this.autosave_drawer(true, cx);
+                    this.flush_characters();
                     if ticks.is_multiple_of(10) {
                         this.write_journal(cx);
                         this.journal_drawer(cx);
@@ -715,6 +716,22 @@ impl Workspace {
             q.select(0..n, cx);
         });
         let f = query.read(cx).focus.clone();
+        window.focus(&f, cx);
+        self.refind(false, true, window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn open_find_for(&mut self, needle: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let scope = if self.project.is_some() { Scope::Project } else { Scope::File };
+        let bar = self.ensure_find_bar(false, window, cx);
+        let q = bar.read(cx).query.clone();
+        q.update(cx, |q, cx| q.set_field_text(needle, cx));
+        bar.update(cx, |b, cx| {
+            b.scope = scope;
+            b.list_open = scope == Scope::Project;
+            cx.notify();
+        });
+        let f = q.read(cx).focus.clone();
         window.focus(&f, cx);
         self.refind(false, true, window, cx);
         cx.notify();
@@ -1467,7 +1484,9 @@ pub fn title_room(w: f32, edges: HeaderEdges) -> f32 {
 }
 
 pub fn counter_room(w: f32, edges: HeaderEdges) -> f32 {
-    room_before_find(w, edges) - if find_button_fits(w, edges) { FIND_BUTTON } else { 0. }
+    room_before_find(w, edges)
+        - if find_button_fits(w, edges) { FIND_BUTTON } else { 0. }
+        - if characters_button_fits(w, edges) { FIND_BUTTON } else { 0. }
 }
 
 fn room_before_find(w: f32, edges: HeaderEdges) -> f32 {
@@ -1479,12 +1498,22 @@ pub fn find_button_fits(w: f32, edges: HeaderEdges) -> bool {
     room_before_find(w, edges) - FIND_BUTTON >= 12. * COUNTER_SIZE * 0.6
 }
 
+/// The characters button gives way before Find in a narrow window.
+pub fn characters_button_fits(w: f32, edges: HeaderEdges) -> bool {
+    room_before_find(w, edges) - FIND_BUTTON * 2. >= 12. * COUNTER_SIZE * 0.6
+}
+
 const FIND_W: f32 = 520.;
 
 const FIND_BUTTON: f32 = ICON_BUTTON_W + RIGHT_GAP;
 
 pub fn count_right(w: f32, edges: HeaderEdges) -> f32 {
-    edges.right() + OVERFLOW_BUTTON_W + COUNTER_GAP - 12. + if find_button_fits(w, edges) { FIND_BUTTON } else { 0. }
+    edges.right()
+        + OVERFLOW_BUTTON_W
+        + COUNTER_GAP
+        - 12.
+        + if find_button_fits(w, edges) { FIND_BUTTON } else { 0. }
+        + if characters_button_fits(w, edges) { FIND_BUTTON } else { 0. }
 }
 
 const HEADER_FADE: f32 = 78.;
@@ -1863,6 +1892,8 @@ impl Render for Workspace {
         let drawer_open = self.side_open(Side::Right, cx);
         let find_open = self.find.is_some();
         let find_button = find_button_fits(window_w, edges);
+        let characters_open = matches!(self.sheet, Some(crate::sheets::Sheet::Characters(_)));
+        let characters_button = characters_button_fits(window_w, edges);
         let left_open = self.side_open(Side::Left, cx);
         let (left_label, left_key) = self.side_button_label(Side::Left, cx);
         let (right_label, right_key) = self.side_button_label(Side::Right, cx);
@@ -1975,6 +2006,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::stash))
             .on_action(cx.listener(Self::insert_overflow_note))
             .on_action(cx.listener(Self::view_source))
+            .on_action(cx.listener(Self::show_characters))
             .on_action(cx.listener(Self::show_shortcuts))
             .on_action(cx.listener(Self::show_preferences))
             .on_action(cx.listener(Self::create_theme_sheet))
@@ -2365,6 +2397,20 @@ impl Render for Workspace {
                                         .aria_toggled(toggled(self.count_open))
                                         .test_support(),
                                 )
+                                .when(characters_button, |d| {
+                                    d.child(
+                                        icon_button(
+                                            "characters-button",
+                                            icon("characters-button", "chrome/characters.svg", 18., 18., characters_open),
+                                            characters_open,
+                                        )
+                                        .aria_label(tr!("Characters"))
+                                        .aria_toggled(toggled(characters_open))
+                                        .tooltip(tip(tr!("Characters"), Box::new(ShowCharacters)))
+                                        .on_click(cx.listener(|this, _, w, cx| this.show_characters(&ShowCharacters, w, cx)))
+                                        .test_support(),
+                                    )
+                                })
                                 .when(find_button, |d| {
                                     d.child(
                                         icon_button("find-button", icon("find-button", "chrome/find.svg", 18., 18., find_open), find_open)

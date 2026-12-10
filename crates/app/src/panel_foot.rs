@@ -131,6 +131,10 @@ impl Workspace {
             })
             .on_click(cx.listener(|this, _, w, cx| this.open_export(true, w, cx)))
             .test_support();
+        let characters = foot_button("foot-characters", "chrome/characters.svg", tr!("Characters"), true)
+            .tooltip(workspace::tip(tr!("Characters"), Box::new(ShowCharacters)))
+            .on_click(cx.listener(|this, _, w, cx| this.show_characters(&ShowCharacters, w, cx)))
+            .test_support();
         let settings = foot_button("foot-settings", "chrome/sliders.svg", tr!("Settings"), true)
             .tooltip(workspace::tip(tr!("Settings…"), Box::new(ShowPreferences)))
             .on_click(cx.listener(|this, _, w, cx| this.show_preferences(&ShowPreferences, w, cx)))
@@ -153,6 +157,7 @@ impl Workspace {
             .child(save)
             .child(finder)
             .child(export)
+            .child(characters)
             .child(div().flex_1())
             .child(settings)
             .test_support()
