@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       packages:
-        description: 'Only build and try the AppImage and the .msi'
+        description: 'Only build and try the Linux binary, AppImage and .msi'
         type: boolean
         default: false
 
@@ -144,6 +144,49 @@ jobs:
         with:
           name: appimage
           path: target/bundle/*.AppImage
+
+  linux-binary:
+    # Standalone Linux release binary + desktop entry & icons tarball, built on Ubuntu 22.04 for
+    # broad glibc compatibility, smoke-tested under Xvfb, and uploaded as an Actions artifact.
+    if: ${{ github.event_name == 'push' || inputs.packages }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: GPUI's Linux libraries; Xvfb and software Vulkan to start the app
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libvulkan-dev libfontconfig-dev libfreetype-dev libx11-xcb-dev libxcb1-dev \
+            libasound2-dev libzstd-dev xvfb xauth mesa-vulkan-drivers libvulkan1
+
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build Linux release binary and tarball
+        run: scripts/linux_tarball.sh
+
+      - name: It starts and stays open
+        run: |
+          export DOSTOEVSKY_SUPPORT_DIR="$RUNNER_TEMP/support"
+          set +e
+          timeout 20 xvfb-run -a target/bundle/dostoevsky > "$RUNNER_TEMP/app.log" 2>&1
+          code=$?
+          set -e
+          tail -30 "$RUNNER_TEMP/app.log"
+          [ "$code" = 124 ] || { echo "::error::the Linux binary exited ($code) instead of staying open"; exit 1; }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-binary
+          path: |
+            target/bundle/dostoevsky-*-linux-*.tar.gz
+            target/bundle/dostoevsky
 
   msi:
     # The Windows installer (dsky-fbso.14): built, installed for this user, started, uninstalled.

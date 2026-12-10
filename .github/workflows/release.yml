@@ -23,6 +23,10 @@ on:
         description: 'Only Windows: the release and its .dmg already exist'
         type: boolean
         default: false
+      linux_only:
+        description: 'Only Linux: build the Linux binary tarball and AppImage (creates a draft release if needed)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -36,7 +40,7 @@ env:
 
 jobs:
   dmg:
-    if: ${{ !inputs.windows_only }}
+    if: ${{ !inputs.windows_only && !inputs.linux_only }}
     runs-on: macos-15
     timeout-minutes: 75
     steps:
@@ -123,7 +127,7 @@ jobs:
 
   msi:
     needs: dmg
-    if: ${{ always() && (needs.dmg.result == 'success' || needs.dmg.result == 'skipped') }}
+    if: ${{ !inputs.linux_only && always() && (needs.dmg.result == 'success' || needs.dmg.result == 'skipped') }}
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
@@ -163,3 +167,52 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" target/bundle/Dostoevsky-*-x64.msi --clobber
+
+  linux:
+    needs: dmg
+    if: ${{ !inputs.windows_only && always() && (needs.dmg.result == 'success' || needs.dmg.result == 'skipped') }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+
+      - name: The tag matches Cargo.toml
+        run: |
+          v="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          [ "v$v" = "$TAG" ] || { echo "::error::tag $TAG, Cargo.toml says $v"; exit 1; }
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+
+      - name: GPUI's Linux libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libvulkan-dev libfontconfig-dev libfreetype-dev libx11-xcb-dev libxcb1-dev \
+            libasound2-dev libzstd-dev
+
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+
+      - name: Build Linux binary tarball and AppImage
+        run: |
+          scripts/appimage.sh
+          SKIP_BUILD=1 scripts/linux_tarball.sh
+
+      - name: Attach Linux assets to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --draft --verify-tag --title "Dostoevsky $VERSION" --generate-notes
+          fi
+          gh release upload "$TAG" \
+            target/bundle/dostoevsky-*-linux-x86_64.tar.gz \
+            target/bundle/Dostoevsky-*-x86_64.AppImage \
+            --clobber
