@@ -58,9 +58,9 @@ pub const DARK: Palette = Palette {
     bg_raised: 0x121622,
     line: 0x1a2033,
     text: 0xf5cab3,
-    text_2: 0xa99f9f,
-    muted: 0x79737d,
-    faint: 0x3a4058,
+    text_2: 0xb4a8a7,
+    muted: 0x89828e,
+    faint: 0x626882,
     accent: 0x8a80d8,
     pen: 0x545278,
     para_bar: 0xa8735a,
@@ -69,17 +69,17 @@ pub const DARK: Palette = Palette {
     mark: 0xd6a35c,
     comment: 0x6fb2b8,
     success: 0x7fbf8e,
-    bullet: 0x585c66,
-    placeholder: 0x2c3248,
+    bullet: 0x686d7d,
+    placeholder: 0x575d75,
     original: 0xc99a7e,
-    icon: 0x64626c,
-    icon_hover: 0x9a96a4,
-    icon_line: 0x4a4954,
-    counter: 0x2a2f44,
-    counter_hover: 0x5a6080,
+    icon: 0x767482,
+    icon_hover: 0xa7a3b3,
+    icon_line: 0x565564,
+    counter: 0x555b73,
+    counter_hover: 0x868ca6,
     menu_text: 0xd3c7c7,
-    menu_key: 0x75727c,
-    menu_disabled: 0x4d5268,
+    menu_key: 0x7f7c8c,
+    menu_disabled: 0x5e647c,
     menu_hover: 0x26232c,
     menu_sep: 0x1f2538,
     menu_border: 0x232a40,
@@ -101,9 +101,9 @@ pub const LIGHT: Palette = Palette {
     bg_raised: 0xfbf8f2,
     line: 0xe0d7c6,
     text: 0x2b2733,
-    text_2: 0x6c6370,
-    muted: 0x8d8590,
-    faint: 0xc3baab,
+    text_2: 0x5d5563,
+    muted: 0x746c79,
+    faint: 0x877f85,
     accent: 0x5a4fc8,
     pen: 0xaba4de,
     para_bar: 0xc4895f,
@@ -112,17 +112,17 @@ pub const LIGHT: Palette = Palette {
     mark: 0xa8701e,
     comment: 0x267d84,
     success: 0x3f8a52,
-    bullet: 0xb5ada2,
-    placeholder: 0xd2cabb,
+    bullet: 0x9a928a,
+    placeholder: 0x948c8a,
     original: 0xa55f39,
-    icon: 0x9b959d,
-    icon_hover: 0x5e5866,
-    icon_line: 0xcbc4b9,
-    counter: 0xd0c7b7,
-    counter_hover: 0x8d8590,
+    icon: 0x807984,
+    icon_hover: 0x4f4957,
+    icon_line: 0xb2aba2,
+    counter: 0x938b89,
+    counter_hover: 0x706875,
     menu_text: 0x3a3540,
-    menu_key: 0x9a929c,
-    menu_disabled: 0xc3baab,
+    menu_key: 0x7c7480,
+    menu_disabled: 0x91898c,
     menu_hover: 0xefe8db,
     menu_sep: 0xe7dfd0,
     menu_border: 0xe0d7c6,
@@ -350,28 +350,29 @@ fn derived(v: &Variant, light: bool) -> Palette {
     let (paper, ink, accent) = (v.paper.0, v.ink.0, v.accent.0);
     let m = |t: f32| mix(paper, ink, t);
     let base = if light { &LIGHT } else { &DARK };
+    let bg_panel = if light { m(0.04) } else { m(0.035) };
     Palette {
         bg: paper,
         text: ink,
         accent,
-        bg_panel: if light { m(0.04) } else { m(0.035) },
+        bg_panel,
         bg_raised: if light { mix(paper, 0xffffff, 0.5) } else { m(0.07) },
         line: if light { m(0.10) } else { m(0.12) },
-        text_2: m(0.68),
-        muted: if light { m(0.50) } else { m(0.44) },
-        faint: if light { m(0.25) } else { m(0.20) },
+        text_2: if light { m(0.76) } else { m(0.72) },
+        muted: legible(if light { m(0.65) } else { m(0.56) }, bg_panel, ink, light, 3.6),
+        faint: legible(if light { m(0.55) } else { m(0.45) }, bg_panel, ink, light, 2.85),
         pen: mix(accent, paper, if light { 0.5 } else { 0.45 }),
         para_hl: if light { m(0.08) } else { m(0.06) },
-        placeholder: if light { m(0.17) } else { m(0.15) },
-        icon: m(0.38),
-        icon_hover: m(0.60),
-        icon_line: m(0.25),
-        counter: if light { m(0.17) } else { m(0.10) },
-        counter_hover: m(0.35),
-        bullet: m(0.20),
-        menu_text: if light { m(0.90) } else { m(0.80) },
-        menu_key: if light { m(0.48) } else { m(0.30) },
-        menu_disabled: if light { m(0.25) } else { m(0.20) },
+        placeholder: legible(if light { m(0.49) } else { m(0.40) }, paper, ink, light, 2.65),
+        icon: if light { m(0.48) } else { m(0.44) },
+        icon_hover: if light { m(0.68) } else { m(0.64) },
+        icon_line: if light { m(0.32) } else { m(0.30) },
+        counter: legible(if light { m(0.49) } else { m(0.39) }, paper, ink, light, 2.6),
+        counter_hover: legible(if light { m(0.67) } else { m(0.58) }, paper, ink, light, 4.0),
+        bullet: if light { m(0.36) } else { m(0.30) },
+        menu_text: if light { m(0.90) } else { m(0.84) },
+        menu_key: legible(if light { m(0.58) } else { m(0.46) }, bg_panel, ink, light, 3.0),
+        menu_disabled: legible(if light { m(0.48) } else { m(0.38) }, bg_panel, ink, light, 2.5),
         menu_hover: if light { m(0.05) } else { m(0.09) },
         menu_sep: if light { m(0.12) } else { m(0.13) },
         menu_border: if light { m(0.10) } else { m(0.14) },
@@ -852,6 +853,7 @@ impl AssetSource for Assets {
             "chrome/find.svg" => include_bytes!("../assets/chrome/find.svg"),
             "chrome/robot.svg" => include_bytes!("../assets/chrome/robot.svg"),
             "chrome/comment.svg" => include_bytes!("../assets/chrome/comment.svg"),
+            "chrome/characters.svg" => include_bytes!("../assets/chrome/characters.svg"),
             "chrome/axe.svg" => include_bytes!("../assets/chrome/axe.svg"),
             "chrome/spinner.svg" => include_bytes!("../assets/chrome/spinner.svg"),
             "chrome/menu.svg" => include_bytes!("../assets/chrome/menu.svg"),
@@ -935,6 +937,22 @@ mod tests {
                     let ratio = super::contrast_ratio(color, p.bg);
                     assert!(ratio >= 4.5, "{id} {} {what}: {ratio:.2}", if light { "light" } else { "dark" });
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn soft_ui_tokens_stay_legible_in_every_builtin() {
+        for id in super::BUILTINS {
+            let theme = builtin(id).unwrap();
+            for (light, variant) in [(true, &theme.light), (false, &theme.dark)] {
+                let p = variant.palette(light);
+                let half = if light { "light" } else { "dark" };
+                assert!(super::contrast_ratio(p.muted, p.bg_panel) >= 3.6, "{id} {half} muted");
+                assert!(super::contrast_ratio(p.faint, p.bg_panel) >= 2.8, "{id} {half} faint");
+                assert!(super::contrast_ratio(p.placeholder, p.bg) >= 2.6, "{id} {half} placeholder");
+                assert!(super::contrast_ratio(p.counter, p.bg) >= 2.5, "{id} {half} counter");
+                assert!(super::contrast_ratio(p.menu_disabled, p.bg_panel) >= 2.5, "{id} {half} menu_disabled");
             }
         }
     }
