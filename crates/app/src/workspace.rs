@@ -1487,8 +1487,7 @@ pub fn title_room(w: f32, edges: HeaderEdges) -> f32 {
 pub fn counter_room(w: f32, edges: HeaderEdges) -> f32 {
     room_before_find(w, edges)
         - if find_button_fits(w, edges) { FIND_BUTTON } else { 0. }
-        - if characters_button_fits(w, edges) { FIND_BUTTON } else { 0. }
-        - if pages_button_fits(w, edges) { FIND_BUTTON } else { 0. }
+        - if export_button_fits(w, edges) { FIND_BUTTON } else { 0. }
 }
 
 fn room_before_find(w: f32, edges: HeaderEdges) -> f32 {
@@ -1500,14 +1499,9 @@ pub fn find_button_fits(w: f32, edges: HeaderEdges) -> bool {
     room_before_find(w, edges) - FIND_BUTTON >= 12. * COUNTER_SIZE * 0.6
 }
 
-/// The characters button gives way before Find in a narrow window.
-pub fn characters_button_fits(w: f32, edges: HeaderEdges) -> bool {
+/// The export button gives way before Find in a narrow window.
+pub fn export_button_fits(w: f32, edges: HeaderEdges) -> bool {
     room_before_find(w, edges) - FIND_BUTTON * 2. >= 12. * COUNTER_SIZE * 0.6
-}
-
-/// The pages preview button gives way before Characters in a narrow window.
-pub fn pages_button_fits(w: f32, edges: HeaderEdges) -> bool {
-    room_before_find(w, edges) - FIND_BUTTON * 3. >= 12. * COUNTER_SIZE * 0.6
 }
 
 const FIND_W: f32 = 520.;
@@ -1520,8 +1514,7 @@ pub fn count_right(w: f32, edges: HeaderEdges) -> f32 {
         + COUNTER_GAP
         - 12.
         + if find_button_fits(w, edges) { FIND_BUTTON } else { 0. }
-        + if characters_button_fits(w, edges) { FIND_BUTTON } else { 0. }
-        + if pages_button_fits(w, edges) { FIND_BUTTON } else { 0. }
+        + if export_button_fits(w, edges) { FIND_BUTTON } else { 0. }
 }
 
 const HEADER_FADE: f32 = 78.;
@@ -1900,10 +1893,8 @@ impl Render for Workspace {
         let drawer_open = self.side_open(Side::Right, cx);
         let find_open = self.find.is_some();
         let find_button = find_button_fits(window_w, edges);
-        let characters_open = matches!(self.sheet, Some(crate::sheets::Sheet::Characters(_)));
-        let characters_button = characters_button_fits(window_w, edges);
         let export_open = matches!(self.sheet, Some(crate::sheets::Sheet::Export(_)));
-        let export_button = pages_button_fits(window_w, edges);
+        let export_button = export_button_fits(window_w, edges);
         let left_open = self.side_open(Side::Left, cx);
         let (left_label, left_key) = self.side_button_label(Side::Left, cx);
         let (right_label, right_key) = self.side_button_label(Side::Right, cx);
@@ -2418,20 +2409,6 @@ impl Render for Workspace {
                                         .aria_toggled(toggled(export_open))
                                         .tooltip(tip(tr!("Export…"), Box::new(Export)))
                                         .on_click(cx.listener(|this, _, w, cx| this.export(&Export, w, cx)))
-                                        .test_support(),
-                                    )
-                                })
-                                .when(characters_button, |d| {
-                                    d.child(
-                                        icon_button(
-                                            "characters-button",
-                                            icon("characters-button", "chrome/characters.svg", 18., 18., characters_open),
-                                            characters_open,
-                                        )
-                                        .aria_label(tr!("Characters"))
-                                        .aria_toggled(toggled(characters_open))
-                                        .tooltip(tip(tr!("Characters"), Box::new(ShowCharacters)))
-                                        .on_click(cx.listener(|this, _, w, cx| this.show_characters(&ShowCharacters, w, cx)))
                                         .test_support(),
                                     )
                                 })

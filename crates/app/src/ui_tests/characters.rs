@@ -37,7 +37,7 @@ fn open_create_edit_and_persist_characters() {
     ui.click_id("characters-done");
     assert_eq!(ui.sheet(), None);
 
-    ui.click_id("characters-button");
+    ui.keys("cmd-shift-b");
     assert_eq!(ui.sheet(), Some("characters"));
     let (name, trait_val, notes) = ui.read(|ws, _| match &ws.sheet {
         Some(Sheet::Characters(ed)) => {
