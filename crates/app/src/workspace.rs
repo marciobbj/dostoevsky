@@ -235,7 +235,7 @@ impl Workspace {
                     }
                     this.autosave_drawer(true, cx);
                     this.flush_characters();
-                    this.flush_pages();
+                    this.flush_export_pages();
                     if ticks.is_multiple_of(10) {
                         this.write_journal(cx);
                         this.journal_drawer(cx);
@@ -1902,8 +1902,8 @@ impl Render for Workspace {
         let find_button = find_button_fits(window_w, edges);
         let characters_open = matches!(self.sheet, Some(crate::sheets::Sheet::Characters(_)));
         let characters_button = characters_button_fits(window_w, edges);
-        let pages_open = matches!(self.sheet, Some(crate::sheets::Sheet::Pages(_)));
-        let pages_button = pages_button_fits(window_w, edges);
+        let export_open = matches!(self.sheet, Some(crate::sheets::Sheet::Export(_)));
+        let export_button = pages_button_fits(window_w, edges);
         let left_open = self.side_open(Side::Left, cx);
         let (left_label, left_key) = self.side_button_label(Side::Left, cx);
         let (right_label, right_key) = self.side_button_label(Side::Right, cx);
@@ -2017,7 +2017,6 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::insert_overflow_note))
             .on_action(cx.listener(Self::view_source))
             .on_action(cx.listener(Self::show_characters))
-            .on_action(cx.listener(Self::show_pages))
             .on_action(cx.listener(Self::show_shortcuts))
             .on_action(cx.listener(Self::show_preferences))
             .on_action(cx.listener(Self::create_theme_sheet))
@@ -2408,17 +2407,17 @@ impl Render for Workspace {
                                         .aria_toggled(toggled(self.count_open))
                                         .test_support(),
                                 )
-                                .when(pages_button, |d| {
+                                .when(export_button, |d| {
                                     d.child(
                                         icon_button(
-                                            "pages-button",
-                                            icon("pages-button", "chrome/pages.svg", 18., 18., pages_open),
-                                            pages_open,
+                                            "export-button",
+                                            icon("export-button", "chrome/pages.svg", 18., 18., export_open),
+                                            export_open,
                                         )
-                                        .aria_label(tr!("Pages & preview"))
-                                        .aria_toggled(toggled(pages_open))
-                                        .tooltip(tip(tr!("Pages & preview"), Box::new(ShowPages)))
-                                        .on_click(cx.listener(|this, _, w, cx| this.show_pages(&ShowPages, w, cx)))
+                                        .aria_label(tr!("Export…"))
+                                        .aria_toggled(toggled(export_open))
+                                        .tooltip(tip(tr!("Export…"), Box::new(Export)))
+                                        .on_click(cx.listener(|this, _, w, cx| this.export(&Export, w, cx)))
                                         .test_support(),
                                     )
                                 })

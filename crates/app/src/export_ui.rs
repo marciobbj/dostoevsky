@@ -1,9 +1,9 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use export::{Book, Chapter, ChapterTitles, Options, Paper, Paragraphs, Style, Text};
+use export::{Book, Chapter, ChapterTitles, FrontPage, Options, Paper, Paragraphs, Style, Text};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use l10n::{tr, trc, trn};
@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::actions::*;
 use crate::format;
+use crate::pages::{self, PageSetup};
 use crate::prefs::{Alignment, Prefs};
 use crate::project::Kind;
 use crate::sheets::{button, Sheet};
@@ -92,7 +93,31 @@ impl Format {
     fn paged(self) -> bool {
         matches!(self, Format::Pdf | Format::Word)
     }
+
+    fn visual(self) -> bool {
+        !matches!(self, Format::Markdown | Format::Text)
+    }
 }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ViewMode {
+    #[default]
+    Grid,
+    Spread,
+    Single,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ExportTab {
+    #[default]
+    General,
+    Pages,
+}
+
+const ZOOM_STEPS: [u32; 8] = [35, 45, 55, 65, 80, 100, 125, 150];
+const GRID_THUMB_PX: u32 = 420;
+const SPREAD_THUMB_PX: u32 = 760;
+const SINGLE_THUMB_PX: u32 = 1100;
 
 fn style_name(s: Style) -> &'static str {
     match s {
@@ -225,12 +250,15 @@ pub struct Preview {
     pub image: Option<Arc<RenderImage>>,
     /// In pixels.
     pub image_size: (u32, u32),
+    /// Multi-page thumbnail cache keyed by `(page_index, width_px)`.
+    pub thumbs: HashMap<(usize, u32), Arc<RenderImage>>,
     pub text: Option<String>,
     pub busy: bool,
     pub version: u64,
 }
 
 pub struct ExportForm {
+    pub tab: ExportTab,
     pub whole_book: bool,
     pub format: Format,
     pub style: Style,
@@ -246,10 +274,23 @@ pub struct ExportForm {
     pub file_titles: bool,
     pub cover: Option<(PathBuf, Vec<u8>, String)>,
     pub title: Entity<TextView>,
+    pub subtitle: Entity<TextView>,
     pub author: Entity<TextView>,
+    pub byline: Entity<TextView>,
+    pub toc_title: Entity<TextView>,
+    pub dedication: Entity<TextView>,
+    pub epigraph: Entity<TextView>,
+    pub epigraph_author: Entity<TextView>,
     pub page_book: Book,
     pub whole: Option<Book>,
     pub preview: Preview,
+    pub view_mode: ViewMode,
+    pub zoom: u32,
+    pub focus_mode: bool,
+    pub expanded: Option<FrontPage>,
+    pub setup: PageSetup,
+    pub pages_storage: Option<PathBuf>,
+    pub pages_dirty: bool,
     pub front: export::FrontMatter,
     memory: Memory,
     _subs: Vec<Subscription>,
@@ -269,6 +310,37 @@ impl ExportForm {
         } else {
             ChapterTitles::Headings
         }
+    }
+
+    fn thumb_px(&self) -> u32 {
+        match self.view_mode {
+            ViewMode::Grid => GRID_THUMB_PX,
+            ViewMode::Spread => SPREAD_THUMB_PX,
+            ViewMode::Single => SINGLE_THUMB_PX,
+        }
+    }
+
+    pub fn save_pages_if_dirty(&mut self) {
+        if !self.pages_dirty {
+            return;
+        }
+        if let Some(path) = &self.pages_storage {
+            if self.setup.save(path).is_ok() {
+                self.pages_dirty = false;
+            }
+        } else {
+            self.pages_dirty = false;
+        }
+    }
+
+    fn sync_setup_from_form(&mut self) {
+        self.setup.style = self.style.key().into();
+        self.setup.paper = self.paper.key().into();
+        self.setup.whole_book = self.whole_book;
+        self.setup.page_numbers = self.page_numbers;
+        self.setup.file_titles = self.file_titles;
+        self.setup.title_page = self.title_page;
+        self.front = self.setup.to_front_matter();
     }
 }
 
@@ -330,6 +402,22 @@ fn language_of(book: &Book) -> Option<String> {
 
 fn group_thousands(n: usize) -> String {
     crate::sheets::group_thousands(n)
+}
+
+/// Pair of page indices shown in Spread view: cover (page 0) sits on the right, subsequent pages pair (1,2), (3,4), …
+fn spread_pair(selected: usize, total: usize) -> (Option<usize>, Option<usize>) {
+    if total == 0 {
+        return (None, None);
+    }
+    let idx = selected.min(total - 1);
+    if idx == 0 {
+        (None, Some(0))
+    } else if idx % 2 == 1 {
+        let right = (idx + 1 < total).then_some(idx + 1);
+        (Some(idx), right)
+    } else {
+        (Some(idx - 1), Some(idx))
+    }
 }
 
 impl Workspace {
@@ -400,6 +488,12 @@ impl Workspace {
         (self.in_book(), self.export_key(cx))
     }
 
+    pub(crate) fn flush_export_pages(&mut self) {
+        if let Some(Sheet::Export(f)) = &mut self.sheet {
+            f.save_pages_if_dirty();
+        }
+    }
+
     /// From the panel, a never-exported book starts on the whole book; else on the last choice.
     pub(crate) fn open_export(&mut self, from_panel: bool, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.sheet, Some(Sheet::Export(_))) {
@@ -412,52 +506,113 @@ impl Workspace {
         let p = self.page_prefs(cx).into_owned();
         let page_book = self.export_page_book(cx);
         let whole = self.export_whole_book(cx);
+        let doc_path = self.model.read(cx).path.clone();
+        let pages_storage = pages::storage_path(self.project_root(), doc_path.as_deref());
+        let has_pages_file = pages_storage.as_deref().is_some_and(Path::exists);
+        let mut setup = pages_storage.as_deref().filter(|p| p.exists()).map(PageSetup::load).unwrap_or_default();
+
         let format = memory.format.as_deref().and_then(Format::from_key).unwrap_or(Format::Pdf);
-        let style = memory.style.as_deref().and_then(Style::from_key).filter(|s| format.styles().contains(s)).unwrap_or(format.default_style());
-        let paper = memory.paper.as_deref().and_then(Paper::from_key).unwrap_or_else(region_paper);
+        let style = memory
+            .style
+            .as_deref()
+            .and_then(Style::from_key)
+            .filter(|s| format.styles().contains(s))
+            .or_else(|| (first && has_pages_file).then(|| setup.style_enum()).filter(|s| format.styles().contains(s)))
+            .unwrap_or(format.default_style());
+        let paper = memory
+            .paper
+            .as_deref()
+            .and_then(Paper::from_key)
+            .or_else(|| (first && has_pages_file).then(|| setup.paper_enum()))
+            .unwrap_or_else(region_paper);
         let text = memory.texts.get(style.key()).map(|m| m.apply(default_text(style, paper, &p))).unwrap_or_else(|| default_text(style, paper, &p));
         let settings = self.project_root().and_then(crate::project::read_settings);
         let title = settings
             .as_ref()
             .and_then(|s| s.title.clone())
             .or_else(|| memory.title.clone())
+            .or_else(|| (!setup.title.trim().is_empty()).then(|| setup.title.clone()))
             .or_else(|| self.in_book().then(|| self.project_root().map(title_from_name)).flatten())
             .or_else(|| first_heading(&page_book.chapters[0].markdown))
-            .or_else(|| self.model.read(cx).path.as_deref().map(title_from_name))
+            .or_else(|| doc_path.as_deref().map(title_from_name))
             .unwrap_or_default();
         let author = settings
             .as_ref()
             .and_then(|s| s.author.clone())
             .or_else(|| memory.author.clone())
+            .or_else(|| (!setup.author.trim().is_empty()).then(|| setup.author.clone()))
             .or_else(|| last_author_path().and_then(|p| std::fs::read_to_string(p).ok()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()))
             .unwrap_or_else(user_name);
+
+        let whole_book = whole.is_some()
+            && if !first {
+                memory.whole_book
+            } else if has_pages_file {
+                setup.whole_book
+            } else {
+                from_panel
+            };
+        let title_page = memory.title_page.unwrap_or(if has_pages_file { setup.title_page } else { style == Style::Manuscript });
+        let page_numbers = memory.page_numbers.unwrap_or(if has_pages_file { setup.page_numbers } else { true });
+        let file_titles = if !first { memory.file_titles } else if has_pages_file { setup.file_titles } else { false };
+
+        setup.style = style.key().into();
+        setup.paper = paper.key().into();
+        setup.whole_book = whole_book;
+        setup.title_page = title_page;
+        setup.page_numbers = page_numbers;
+        setup.file_titles = file_titles;
+        setup.title = title.clone();
+        setup.author = author.clone();
+
         let model = self.model.clone();
-        let field = |text: String, placeholder: &'static str, cx: &mut Context<Self>| {
+        let field = |text: String, placeholder: &'static str, multiline: bool, cx: &mut Context<Self>| {
             let model = model.clone();
             cx.new(move |cx| {
                 let mut f = TextView::new(Mode::Field, model, cx);
+                f.multiline = multiline;
                 f.placeholder = placeholder.into();
                 f.set_field_text(&text, cx);
                 f
             })
         };
-        let title_f = field(title, tr!("title"), cx);
-        let author_f = field(author, tr!("author"), cx);
+        let title_f = field(title, tr!("title"), false, cx);
+        let subtitle_f = field(setup.subtitle.clone(), tr!("Subtitle (optional)"), false, cx);
+        let author_f = field(author, tr!("author"), false, cx);
+        let byline_f = field(setup.byline.clone(), tr!("Credit or byline (optional)"), false, cx);
+        let toc_title_f = field(setup.toc_title.clone(), tr!("Contents"), false, cx);
+        let dedication_f = field(setup.dedication.clone(), tr!("For someone special…"), true, cx);
+        let epigraph_f = field(setup.epigraph.clone(), tr!("A quote that opens the book…"), true, cx);
+        let epigraph_author_f = field(setup.epigraph_author.clone(), tr!("Attribution (optional)"), false, cx);
+
         let mut subs = Vec::new();
-        for f in [&title_f, &author_f] {
-            subs.push(cx.subscribe_in(f, window, |this, _, e: &ViewEvent, window, cx| match e {
-                ViewEvent::Confirm => this.export_save(window, cx),
+        for (f, is_multiline) in [
+            (&title_f, false),
+            (&subtitle_f, false),
+            (&author_f, false),
+            (&byline_f, false),
+            (&toc_title_f, false),
+            (&dedication_f, true),
+            (&epigraph_f, true),
+            (&epigraph_author_f, false),
+        ] {
+            subs.push(cx.subscribe_in(f, window, move |this, _, e: &ViewEvent, window, cx| match e {
+                ViewEvent::Confirm if !is_multiline => this.export_save(window, cx),
                 ViewEvent::Cancel => this.close_sheet(window, cx),
-                ViewEvent::Edited => this.export_refresh(cx),
+                ViewEvent::Edited => {
+                    this.sync_export_fields(cx);
+                    this.export_refresh(cx);
+                }
                 _ => {}
             }));
         }
-        let whole_book = whole.is_some() && (memory.whole_book || (from_panel && first));
-        let page_setup = crate::pages::storage_path(self.project_root(), self.model.read(cx).path.as_deref())
-            .filter(|p| p.exists())
-            .map(|p| crate::pages::PageSetup::load(&p));
-        let front = page_setup.as_ref().map(|s| s.to_front_matter()).unwrap_or_default();
+
+        let front = setup.to_front_matter();
+        let view_mode = if whole_book { ViewMode::Grid } else { ViewMode::Single };
+        let zoom = if view_mode == ViewMode::Grid { 65 } else { 100 };
+
         let form = ExportForm {
+            tab: ExportTab::General,
             whole_book,
             format,
             style,
@@ -465,18 +620,31 @@ impl Workspace {
             text_open: false,
             font_open: false,
             paper,
-            title_page: memory.title_page.unwrap_or_else(|| page_setup.as_ref().map_or(style == Style::Manuscript, |s| s.title_page)),
-            page_numbers: memory.page_numbers.unwrap_or(true),
+            title_page,
+            page_numbers,
             comments: memory.comments,
             my_comments: memory.my_comments,
             contents: memory.contents.unwrap_or(true),
-            file_titles: memory.file_titles,
+            file_titles,
             cover: None,
             title: title_f,
+            subtitle: subtitle_f,
             author: author_f,
+            byline: byline_f,
+            toc_title: toc_title_f,
+            dedication: dedication_f,
+            epigraph: epigraph_f,
+            epigraph_author: epigraph_author_f,
             page_book,
             whole,
             preview: Preview::default(),
+            view_mode,
+            zoom,
+            focus_mode: false,
+            expanded: Some(FrontPage::TitlePage),
+            setup,
+            pages_storage,
+            pages_dirty: false,
             front,
             memory,
             _subs: subs,
@@ -485,9 +653,33 @@ impl Workspace {
         self.export_refresh(cx);
     }
 
+    fn sync_export_fields(&mut self, cx: &App) {
+        let Some(Sheet::Export(f)) = &self.sheet else { return };
+        let title = f.title.read(cx).field_text().to_string();
+        let subtitle = f.subtitle.read(cx).field_text().to_string();
+        let author = f.author.read(cx).field_text().to_string();
+        let byline = f.byline.read(cx).field_text().to_string();
+        let toc_title = f.toc_title.read(cx).field_text().to_string();
+        let dedication = f.dedication.read(cx).field_text().to_string();
+        let epigraph = f.epigraph.read(cx).field_text().to_string();
+        let epigraph_author = f.epigraph_author.read(cx).field_text().to_string();
+        if let Some(Sheet::Export(f)) = &mut self.sheet {
+            f.setup.title = title;
+            f.setup.subtitle = subtitle;
+            f.setup.author = author;
+            f.setup.byline = byline;
+            f.setup.toc_title = toc_title;
+            f.setup.dedication = dedication;
+            f.setup.epigraph = epigraph;
+            f.setup.epigraph_author = epigraph_author;
+            f.front = f.setup.to_front_matter();
+            f.pages_dirty = true;
+        }
+    }
+
     pub fn print(&mut self, _: &Print, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(Sheet::Export(f)) = &self.sheet {
-            if let Some(pdf) = f.preview.pdf.clone().filter(|_| f.format == Format::Pdf) {
+            if let Some(pdf) = f.preview.pdf.clone().filter(|_| f.format == Format::Pdf && !f.preview.busy) {
                 let title = f.title.read(cx).field_text().to_string();
                 self.print_pdf(pdf.bytes.clone(), title, window, cx);
                 return;
@@ -547,6 +739,7 @@ impl Workspace {
         let p = self.page_prefs(cx).into_owned();
         if let Some(form) = self.export_form() {
             f(form, &p);
+            form.sync_setup_from_form();
             self.export_refresh(cx);
         }
     }
@@ -562,13 +755,23 @@ impl Workspace {
                 set_style(f, style, p);
                 f.text_open = false;
                 f.preview.page = 0;
+                if !format.visual() {
+                    f.tab = ExportTab::General;
+                    f.focus_mode = false;
+                }
             },
             cx,
         );
     }
 
     pub(crate) fn set_export_style(&mut self, style: Style, cx: &mut Context<Self>) {
-        self.change_export(|f, p| set_style(f, style, p), cx);
+        self.change_export(
+            |f, p| {
+                set_style(f, style, p);
+                f.pages_dirty = true;
+            },
+            cx,
+        );
     }
 
     fn export_options(f: &ExportForm, preview: bool) -> Options {
@@ -622,6 +825,8 @@ impl Workspace {
         }
         let o = Self::export_options(f, true);
         let page = f.preview.page;
+        let thumb_px = f.thumb_px();
+        let mode = f.view_mode;
         f.preview.busy = true;
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -630,58 +835,203 @@ impl Workspace {
             if !current {
                 return;
             }
-            let (pdf, image) = cx
+            let (pdf, active_bmp) = cx
                 .background_spawn(async move {
-                    let pdf = crate::pdf::render(&book, &o);
-                    let page = page.min(pdf.pages.saturating_sub(1));
-                    let image = crate::pdf::rasterize(&pdf, page, PREVIEW_PX);
-                    (pdf, image)
+                    let pdf = Arc::new(crate::pdf::render(&book, &o));
+                    let active = page.min(pdf.pages.saturating_sub(1));
+                    let bmp = crate::pdf::rasterize(&pdf, active, thumb_px);
+                    (pdf, bmp)
                 })
                 .await;
-            let _ = this.update(cx, |this, cx| {
-                if let Some(f) = this.export_form().filter(|f| f.preview.version == version) {
-                    f.preview.page = f.preview.page.min(pdf.pages.saturating_sub(1));
-                    f.preview.pdf = Some(Arc::new(pdf));
-                    f.preview.image_size = image.as_ref().map_or((0, 0), |b| (b.width, b.height));
-                    f.preview.image = image.map(render_image);
+            let total = pdf.pages;
+            let active_page = page.min(total.saturating_sub(1));
+            let ok = this
+                .update(cx, |this, cx| {
+                    let Some(f) = this.export_form().filter(|f| f.preview.version == version) else {
+                        return false;
+                    };
+                    f.preview.page = active_page;
+                    f.preview.pdf = Some(pdf.clone());
+                    f.preview.thumbs.clear();
+                    if let Some(bmp) = active_bmp {
+                        let size = (bmp.width, bmp.height);
+                        let img = render_image(bmp);
+                        f.preview.image_size = size;
+                        f.preview.image = Some(img.clone());
+                        f.preview.thumbs.insert((active_page, thumb_px), img);
+                    } else {
+                        f.preview.image_size = (0, 0);
+                        f.preview.image = None;
+                    }
                     f.preview.busy = false;
                     cx.notify();
+                    true
+                })
+                .unwrap_or(false);
+            if !ok || total <= 1 {
+                return;
+            }
+            // Rasterize remaining visible pages in small background batches for Grid and Spread.
+            let indices: Vec<usize> = match mode {
+                ViewMode::Grid => (0..total).filter(|&i| i != active_page).collect(),
+                ViewMode::Spread => {
+                    let (l, r) = spread_pair(active_page, total);
+                    l.into_iter().chain(r).filter(|&i| i != active_page).collect()
                 }
-            });
+                ViewMode::Single => Vec::new(),
+            };
+            let batch_size = if thumb_px <= GRID_THUMB_PX { 6 } else { 2 };
+            for chunk in indices.chunks(batch_size) {
+                let batch = chunk.to_vec();
+                let pdf_clone = pdf.clone();
+                let rendered: Vec<(usize, crate::pdf::Bitmap)> = cx
+                    .background_spawn(async move {
+                        batch.into_iter().filter_map(|i| crate::pdf::rasterize(&pdf_clone, i, thumb_px).map(|b| (i, b))).collect()
+                    })
+                    .await;
+                let keep_going = this
+                    .update(cx, |this, cx| {
+                        let Some(f) = this.export_form() else { return false };
+                        if f.preview.version != version || f.thumb_px() != thumb_px {
+                            return false;
+                        }
+                        for (i, bmp) in rendered {
+                            f.preview.thumbs.insert((i, thumb_px), render_image(bmp));
+                        }
+                        cx.notify();
+                        true
+                    })
+                    .unwrap_or(false);
+                if !keep_going {
+                    break;
+                }
+            }
         })
         .detach();
+    }
+
+    fn export_ensure_thumbs(&mut self, indices: Vec<usize>, cx: &mut Context<Self>) {
+        let Some(Sheet::Export(f)) = &self.sheet else { return };
+        let Some(pdf) = f.preview.pdf.clone() else { return };
+        let px_w = f.thumb_px();
+        let version = f.preview.version;
+        let missing: Vec<usize> = indices.into_iter().filter(|&i| i < pdf.pages && !f.preview.thumbs.contains_key(&(i, px_w))).collect();
+        if missing.is_empty() {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let batch_size = if px_w <= GRID_THUMB_PX { 6 } else { 2 };
+            for chunk in missing.chunks(batch_size) {
+                let batch = chunk.to_vec();
+                let pdf_clone = pdf.clone();
+                let rendered: Vec<(usize, crate::pdf::Bitmap)> = cx
+                    .background_spawn(async move {
+                        batch.into_iter().filter_map(|i| crate::pdf::rasterize(&pdf_clone, i, px_w).map(|b| (i, b))).collect()
+                    })
+                    .await;
+                let keep_going = this
+                    .update(cx, |this, cx| {
+                        let Some(f) = this.export_form() else { return false };
+                        if f.preview.version != version || f.thumb_px() != px_w {
+                            return false;
+                        }
+                        for (i, bmp) in rendered {
+                            let size = (bmp.width, bmp.height);
+                            let img = render_image(bmp);
+                            if i == f.preview.page {
+                                f.preview.image_size = size;
+                                f.preview.image = Some(img.clone());
+                            }
+                            f.preview.thumbs.insert((i, px_w), img);
+                        }
+                        cx.notify();
+                        true
+                    })
+                    .unwrap_or(false);
+                if !keep_going {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn export_set_view_mode(&mut self, mode: ViewMode, cx: &mut Context<Self>) {
+        let to_raster = {
+            let Some(f) = self.export_form() else { return };
+            if f.view_mode == mode {
+                return;
+            }
+            f.view_mode = mode;
+            f.zoom = if mode == ViewMode::Grid { 65 } else { 100 };
+            let total = f.preview.pdf.as_ref().map_or(0, |p| p.pages);
+            match mode {
+                ViewMode::Grid => (0..total).collect(),
+                ViewMode::Spread => {
+                    let (l, r) = spread_pair(f.preview.page, total);
+                    l.into_iter().chain(r).collect()
+                }
+                ViewMode::Single => vec![f.preview.page],
+            }
+        };
+        self.export_ensure_thumbs(to_raster, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn export_select_page(&mut self, index: usize, open_single: bool, cx: &mut Context<Self>) {
+        let to_raster = {
+            let Some(f) = self.export_form() else { return };
+            let total = f.preview.pdf.as_ref().map_or(0, |p| p.pages);
+            if total == 0 {
+                return;
+            }
+            f.preview.page = index.min(total - 1);
+            if open_single {
+                f.view_mode = ViewMode::Single;
+                f.zoom = 100;
+            }
+            let px_w = f.thumb_px();
+            if let Some(img) = f.preview.thumbs.get(&(f.preview.page, px_w)).cloned() {
+                f.preview.image = Some(img);
+            }
+            match f.view_mode {
+                ViewMode::Grid => Vec::new(),
+                ViewMode::Spread => {
+                    let (l, r) = spread_pair(f.preview.page, total);
+                    l.into_iter().chain(r).collect()
+                }
+                ViewMode::Single => vec![f.preview.page],
+            }
+        };
+        if !to_raster.is_empty() {
+            self.export_ensure_thumbs(to_raster, cx);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn export_step_zoom(&mut self, delta: isize, cx: &mut Context<Self>) {
+        if let Some(f) = self.export_form() {
+            let cur = ZOOM_STEPS.iter().position(|&z| z >= f.zoom).unwrap_or(ZOOM_STEPS.len() - 1);
+            let next = (cur as isize + delta).clamp(0, (ZOOM_STEPS.len() - 1) as isize) as usize;
+            f.zoom = ZOOM_STEPS[next];
+        }
+        cx.notify();
     }
 
     /// `page` from 0.
     pub(crate) fn export_turn(&mut self, page: usize, cx: &mut Context<Self>) {
-        let Some(f) = self.export_form() else { return };
-        let Some(pdf) = f.preview.pdf.clone() else { return };
-        let page = page.min(pdf.pages.saturating_sub(1));
-        if page == f.preview.page {
-            return;
-        }
-        f.preview.page = page;
-        let version = f.preview.version;
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            let image = cx.background_spawn(async move { crate::pdf::rasterize(&pdf, page, PREVIEW_PX) }).await;
-            let _ = this.update(cx, |this, cx| {
-                if let Some(f) = this.export_form().filter(|f| f.preview.version == version && f.preview.page == page) {
-                    f.preview.image_size = image.as_ref().map_or((0, 0), |b| (b.width, b.height));
-                    f.preview.image = image.map(render_image);
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        self.export_select_page(page, false, cx);
     }
 
     fn export_remember(&mut self, cx: &mut Context<Self>) {
+        self.sync_export_fields(cx);
         let key = self.export_key(cx);
         let root = self.project_root().map(Path::to_path_buf);
         let settings = self.project.as_ref().map(|p| p.tree.settings());
         let p = self.page_prefs(cx).into_owned();
         let Some(Sheet::Export(f)) = &mut self.sheet else { return };
+        f.sync_setup_from_form();
+        f.save_pages_if_dirty();
         let title = f.title.read(cx).field_text().trim().to_string();
         let author = f.author.read(cx).field_text().trim().to_string();
         let m = &mut f.memory;
@@ -832,14 +1182,176 @@ impl Workspace {
         let Some(Sheet::Export(f)) = &self.sheet else { return (div().into_any_element(), div().into_any_element()) };
         let ws = cx.entity().downgrade();
         let in_book = self.in_book();
+        let focus_mode = f.focus_mode && f.format.visual();
+        let can_focus = f.format.visual();
+        let can_copy = matches!(f.format, Format::Markdown | Format::Text | Format::Html);
+        let can_print = f.format == Format::Pdf;
+        let active_tab = if f.format.visual() { f.tab } else { ExportTab::General };
         let hint = if self.project_root().is_some() { tr!("remembered for this book") } else { tr!("remembered for this file") };
+
         let title = div()
             .flex()
             .items_center()
+            .gap_3()
             .child(div().font_family(theme::hand()).text_size(theme::hand_px(25.)).text_color(c(theme::accent())).child(tr!("Export")))
-            .child(div().flex_1())
             .child(div().text_size(px(11.)).text_color(c(theme::faint())).child(hint))
+            .child(div().flex_1())
+            .when(can_focus, |d| {
+                d.child(
+                    div()
+                        .id("pages-toggle-focus")
+                        .role(Role::Button)
+                        .aria_label(tr!("Focus"))
+                        .aria_toggled(crate::workspace::toggled(focus_mode))
+                        .cursor_pointer()
+                        .px(px(10.))
+                        .py(px(5.))
+                        .rounded_md()
+                        .border_1()
+                        .border_color(if focus_mode { ca(theme::accent(), 0.6) } else { c(theme::line()) })
+                        .bg(if focus_mode { ca(theme::accent(), 0.16) } else { c(theme::bg()) })
+                        .text_size(px(11.5))
+                        .text_color(if focus_mode { c(theme::accent()) } else { c(theme::text_2()) })
+                        .hover(|d| d.border_color(c(theme::muted())).text_color(c(theme::text())))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(f) = this.export_form() {
+                                f.focus_mode = !f.focus_mode;
+                            }
+                            cx.notify();
+                        }))
+                        .child(if focus_mode { tr!("Show page setup") } else { tr!("Focus") })
+                        .test_support(),
+                )
+            })
+            .when(focus_mode && can_print, |d| {
+                d.child(button("export-focus-print", tr!("Print…"), false).on_click(cx.listener(|this, _, w, cx| this.print(&Print, w, cx))).test_support())
+            })
+            .when(focus_mode, |d| {
+                d.child(button("export-focus-save", tr!("Save…"), true).on_click(cx.listener(|this, _, w, cx| this.export_save(w, cx))).test_support())
+            })
+            .child(
+                div()
+                    .id("export-close")
+                    .role(Role::Button)
+                    .aria_label(tr!("Close"))
+                    .size(px(28.))
+                    .rounded_md()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .text_size(px(16.))
+                    .text_color(c(theme::muted()))
+                    .hover(|d| d.bg(c(theme::bg_raised())).text_color(c(theme::text())))
+                    .on_click(cx.listener(|this, _, w, cx| this.close_sheet(w, cx)))
+                    .child("×")
+                    .test_support(),
+            )
             .into_any_element();
+
+        let controls = (!focus_mode).then(|| {
+            let tab_bar = can_focus.then(|| {
+                let tabs = [(ExportTab::General, tr!("Export")), (ExportTab::Pages, tr!("Pages"))];
+                div()
+                    .flex_none()
+                    .pb_2()
+                    .child(
+                        div()
+                            .flex()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(c(theme::line()))
+                            .overflow_hidden()
+                            .children(tabs.into_iter().enumerate().map(|(i, (t, name))| {
+                                let on = active_tab == t;
+                                div()
+                                    .id(("export-tab", i))
+                                    .flex_1()
+                                    .role(Role::Tab)
+                                    .aria_label(name)
+                                    .aria_selected(on)
+                                    .cursor_pointer()
+                                    .py(px(5.))
+                                    .text_center()
+                                    .text_size(px(12.))
+                                    .when(i > 0, |d| d.border_l_1().border_color(c(theme::line())))
+                                    .when(on, |d| d.bg(ca(theme::accent(), 0.22)).text_color(c(theme::text())))
+                                    .when(!on, |d| d.text_color(c(theme::muted())).hover(|d| d.text_color(c(theme::text_2()))))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if let Some(f) = this.export_form() {
+                                            f.tab = t;
+                                            if t == ExportTab::Pages {
+                                                f.text_open = false;
+                                                f.font_open = false;
+                                            }
+                                        }
+                                        cx.notify();
+                                    }))
+                                    .child(name)
+                                    .test_support()
+                            })),
+                    )
+            });
+
+            let scroll_body: AnyElement = match active_tab {
+                ExportTab::General => self.render_export_general_tab(in_book, ws.clone(), cx),
+                ExportTab::Pages => self.render_export_pages_tab(cx),
+            };
+
+            let acts = div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap_2()
+                .pt_3()
+                .border_t_1()
+                .border_color(c(theme::line()))
+                .child(
+                    div()
+                        .id("export-cancel")
+                        .text_color(c(theme::muted()))
+                        .cursor_pointer()
+                        .hover(|d| d.text_color(c(theme::text_2())))
+                        .on_click(cx.listener(|this, _, w, cx| this.close_sheet(w, cx)))
+                        .child(tr!("Cancel"))
+                        .test_support(),
+                )
+                .child(div().flex_1())
+                .when(can_copy, |d| d.child(button("export-copy", tr!("Copy"), false).on_click(cx.listener(|this, _, _, cx| this.export_copy(cx))).test_support()))
+                .when(can_print, |d| d.child(button("export-print", tr!("Print…"), false).on_click(cx.listener(|this, _, w, cx| this.print(&Print, w, cx))).test_support()))
+                .child(button("export-save", tr!("Save…"), true).on_click(cx.listener(|this, _, w, cx| this.export_save(w, cx))).test_support());
+
+            div()
+                .id("export-controls")
+                .w(px(340.))
+                .flex_none()
+                .h_full()
+                .flex()
+                .flex_col()
+                .pr_5()
+                .border_r_1()
+                .border_color(c(theme::line()))
+                .children(tab_bar)
+                .child(div().id("export-scroll").flex_1().min_h_0().overflow_y_scroll().pb_3().child(scroll_body))
+                .child(acts)
+        });
+
+        let preview = self.render_export_preview(window, cx);
+        let body = div()
+            .id("export")
+            .key_context("Export")
+            .on_action(cx.listener(|this, _: &Confirm, w, cx| this.export_save(w, cx)))
+            .size_full()
+            .flex()
+            .gap_5()
+            .children(controls)
+            .child(preview)
+            .into_any_element();
+        (title, body)
+    }
+
+    fn render_export_general_tab(&mut self, in_book: bool, ws: WeakEntity<Workspace>, cx: &mut Context<Self>) -> AnyElement {
+        let Some(Sheet::Export(f)) = &self.sheet else { return div().into_any_element() };
 
         let page_words = english::word_count(&f.page_book.chapters[0].markdown);
         let mut what = vec![(false, if in_book { tr!("This chapter").to_string() } else { tr!("This page").to_string() }, trn!("{n} word", "{n} words", page_words, n = group_thousands(page_words)).to_string(), true)];
@@ -853,10 +1365,16 @@ impl Workspace {
         let what_seg = seg2("export-what", what, f.whole_book, {
             let ws = ws.clone();
             move |v, cx| {
-                let _ = ws.update(cx, |this, cx| this.change_export(|f, _| {
-                    f.whole_book = v;
-                    f.preview.page = 0;
-                }, cx));
+                let _ = ws.update(cx, |this, cx| {
+                    this.change_export(
+                        |f, _| {
+                            f.whole_book = v;
+                            f.preview.page = 0;
+                            f.pages_dirty = true;
+                        },
+                        cx,
+                    )
+                });
             }
         });
 
@@ -898,7 +1416,7 @@ impl Workspace {
         });
 
         let rows = if f.text_open { self.export_text_rows(cx) } else { self.export_option_rows(cx) };
-        let Some(Sheet::Export(f)) = &self.sheet else { unreachable!() };
+        let Some(Sheet::Export(f)) = &self.sheet else { return div().into_any_element() };
         let options_label = if f.text_open {
             let ws = ws.clone();
             div()
@@ -931,70 +1449,321 @@ impl Workspace {
             label(tr!("OPTIONS")).into_any_element()
         };
 
-        let can_copy = matches!(f.format, Format::Markdown | Format::Text | Format::Html);
-        let can_print = f.format == Format::Pdf;
-        let acts = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .pt_3()
-            .border_t_1()
-            .border_color(c(theme::line()))
-            .child(
-                div()
-                    .id("export-cancel")
-                    .text_color(c(theme::muted()))
-                    .cursor_pointer()
-                    .hover(|d| d.text_color(c(theme::text_2())))
-                    .on_click(cx.listener(|this, _, w, cx| this.close_sheet(w, cx)))
-                    .child(tr!("Cancel"))
-                    .test_support(),
-            )
-            .child(div().flex_1())
-            .when(can_copy, |d| d.child(button("export-copy", tr!("Copy"), false).on_click(cx.listener(|this, _, _, cx| this.export_copy(cx))).test_support()))
-            .when(can_print, |d| d.child(button("export-print", tr!("Print…"), false).on_click(cx.listener(|this, _, w, cx| this.print(&Print, w, cx))).test_support()))
-            .child(button("export-save", tr!("Save…"), true).on_click(cx.listener(|this, _, w, cx| this.export_save(w, cx))).test_support());
-
-        let controls = div()
-            .id("export-controls")
-            .w(px(340.))
-            .flex_none()
-            .h_full()
+        div()
             .flex()
             .flex_col()
-            .pr_5()
-            .border_r_1()
-            .border_color(c(theme::line()))
+            .gap_1()
+            .child(label(tr!("WHAT")))
+            .child(what_seg)
+            .child(label(tr!("FORMAT")))
+            .child(formats)
+            .children(style_seg.map(|s| div().flex().flex_col().gap_1().child(label(tr!("STYLE"))).child(s)))
+            .child(options_label)
+            .children(rows)
+            .into_any_element()
+    }
+
+    fn render_export_pages_tab(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(Sheet::Export(f)) = &self.sheet else { return div().into_any_element() };
+        let setup = f.setup.clone();
+        let expanded = f.expanded;
+        let paper = f.paper;
+        let style = f.style;
+        let manuscript = style == Style::Manuscript;
+        let title_f = f.title.clone();
+        let subtitle_f = f.subtitle.clone();
+        let author_f = f.author.clone();
+        let byline_f = f.byline.clone();
+        let toc_title_f = f.toc_title.clone();
+        let dedication_f = f.dedication.clone();
+        let epigraph_f = f.epigraph.clone();
+        let epigraph_author_f = f.epigraph_author.clone();
+
+        let order = setup.order();
+        let order_len = order.len();
+
+        div()
+            .w_full()
+            .pt(px(4.))
+            .pb(px(12.))
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            // Paper & numbering card
             .child(
-                div().id("export-scroll").flex_1().min_h_0().overflow_y_scroll().pb_3().child(
-                // Not squeezed when the options are taller than the window: the column scrolls.
                 div()
+                    .flex_none()
+                    .p(px(12.))
+                    .rounded_xl()
+                    .bg(c(theme::bg()))
+                    .border_1()
+                    .border_color(c(theme::line()))
                     .flex()
                     .flex_col()
-                    .gap_1()
-                    .child(label(tr!("WHAT")))
-                    .child(what_seg)
-                    .child(label(tr!("FORMAT")))
-                    .child(formats)
-                    .children(style_seg.map(|s| div().flex().flex_col().gap_1().child(label(tr!("STYLE"))).child(s)))
-                    .child(options_label)
-                    .children(rows),
-                ),
+                    .gap(px(10.))
+                    .child(micro_label(tr!("FORMAT & PAPER")))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap(px(5.))
+                            .children(Paper::ALL.into_iter().enumerate().map(|(i, p)| {
+                                let on = paper == p;
+                                div()
+                                    .id(("pages-paper", i))
+                                    .role(Role::RadioButton)
+                                    .aria_label(p.label())
+                                    .aria_selected(on)
+                                    .cursor_pointer()
+                                    .px(px(9.))
+                                    .py(px(4.))
+                                    .rounded_md()
+                                    .border_1()
+                                    .text_size(px(11.))
+                                    .when(on, |d| d.bg(ca(theme::accent(), 0.2)).border_color(ca(theme::accent(), 0.55)).text_color(c(theme::text())))
+                                    .when(!on, |d| d.bg(c(theme::bg_panel())).border_color(c(theme::line())).text_color(c(theme::muted())).hover(|d| d.text_color(c(theme::text_2()))))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.change_export(
+                                            |f, prefs| {
+                                                let untouched = f.text == default_text(f.style, f.paper, prefs);
+                                                f.paper = p;
+                                                if untouched {
+                                                    f.text = default_text(f.style, p, prefs);
+                                                }
+                                                f.pages_dirty = true;
+                                            },
+                                            cx,
+                                        );
+                                    }))
+                                    .child(p.label())
+                                    .test_support()
+                            })),
+                    )
+                    .child(
+                        div()
+                            .pt(px(6.))
+                            .border_t_1()
+                            .border_color(ca(theme::line(), 0.8))
+                            .flex()
+                            .flex_col()
+                            .gap(px(7.))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(div().text_size(px(12.)).text_color(c(theme::text_2())).child(tr!("Page numbers")))
+                                    .child(
+                                        mini_toggle("pages-numbers-toggle", setup.page_numbers, tr!("Page numbers"))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.change_export(
+                                                    |f, _| {
+                                                        f.page_numbers = !f.page_numbers;
+                                                        f.pages_dirty = true;
+                                                    },
+                                                    cx,
+                                                );
+                                            }))
+                                            .test_support(),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(div().text_size(px(12.)).text_color(c(theme::text_2())).child(tr!("File names as titles")))
+                                    .child(
+                                        mini_toggle("pages-file-titles-toggle", setup.file_titles, tr!("File names as titles"))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.change_export(
+                                                    |f, _| {
+                                                        f.file_titles = !f.file_titles;
+                                                        f.pages_dirty = true;
+                                                    },
+                                                    cx,
+                                                );
+                                            }))
+                                            .test_support(),
+                                    ),
+                            ),
+                    ),
             )
-            .child(acts);
+            // Page Types & Order header
+            .child(
+                div()
+                    .flex_none()
+                    .px(px(4.))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(micro_label(tr!("PAGE TYPES & ORDER")))
+                    .when(manuscript, |d| d.child(div().text_size(px(10.)).text_color(c(theme::faint())).child(tr!("Book & Page")))),
+            )
+            // Interactive front-matter page cards
+            .children(order.into_iter().enumerate().map(|(i, fp)| {
+                let enabled = setup.is_enabled(fp);
+                let is_open = expanded == Some(fp);
+                let disabled_by_manuscript = manuscript && fp != FrontPage::TitlePage;
+                let card_label = pages::front_page_label(fp);
 
-        let preview = self.render_export_preview(window, cx);
-        let body = div()
-            .id("export")
-            .key_context("Export")
-            .on_action(cx.listener(|this, _: &Confirm, w, cx| this.export_save(w, cx)))
-            .size_full()
-            .flex()
-            .gap_5()
-            .child(controls)
-            .child(preview)
-            .into_any_element();
-        (title, body)
+                let editor_body: Option<AnyElement> = is_open.then(|| match fp {
+                    FrontPage::TitlePage => div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.))
+                        .child(div().flex().flex_col().gap(px(3.)).child(micro_label(tr!("Title"))).child(page_field_box("pages-f-title", &title_f, 30., cx)))
+                        .child(div().flex().flex_col().gap(px(3.)).child(micro_label(tr!("Subtitle"))).child(page_field_box("pages-f-subtitle", &subtitle_f, 30., cx)))
+                        .child(div().flex().flex_col().gap(px(3.)).child(micro_label(tr!("Author"))).child(page_field_box("pages-f-author", &author_f, 30., cx)))
+                        .child(div().flex().flex_col().gap(px(3.)).child(micro_label(tr!("Credit / Byline"))).child(page_field_box("pages-f-byline", &byline_f, 30., cx)))
+                        .into_any_element(),
+                    FrontPage::TableOfContents => div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.))
+                        .child(div().flex().flex_col().gap(px(3.)).child(micro_label(tr!("Heading"))).child(page_field_box("pages-f-toc", &toc_title_f, 30., cx)))
+                        .child(
+                            div()
+                                .text_size(px(10.5))
+                                .line_height(px(15.))
+                                .text_color(c(theme::faint()))
+                                .child(tr!("Lists each chapter automatically with dotted leaders and real page numbers.")),
+                        )
+                        .into_any_element(),
+                    FrontPage::Dedication => div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.))
+                        .child(micro_label(tr!("Dedication text")))
+                        .child(page_field_box("pages-f-dedication", &dedication_f, 64., cx))
+                        .into_any_element(),
+                    FrontPage::Epigraph => div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.))
+                        .child(div().flex().flex_col().gap(px(3.)).child(micro_label(tr!("Quote"))).child(page_field_box("pages-f-epigraph", &epigraph_f, 70., cx)))
+                        .child(div().flex().flex_col().gap(px(3.)).child(micro_label(tr!("Attribution"))).child(page_field_box("pages-f-epigraph-author", &epigraph_author_f, 30., cx)))
+                        .into_any_element(),
+                });
+
+                div()
+                    .flex_none()
+                    .rounded_xl()
+                    .bg(c(theme::bg()))
+                    .border_1()
+                    .border_color(if enabled && !disabled_by_manuscript { ca(theme::accent(), 0.35) } else { c(theme::line()) })
+                    .when(disabled_by_manuscript, |d| d.opacity(0.55))
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .px(px(11.))
+                            .py(px(9.))
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(
+                                div()
+                                    .id(("pages-card-head", i))
+                                    .flex_1()
+                                    .min_w_0()
+                                    .cursor_pointer()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(7.))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if let Some(f) = this.export_form() {
+                                            f.expanded = if f.expanded == Some(fp) { None } else { Some(fp) };
+                                        }
+                                        cx.notify();
+                                    }))
+                                    .child(div().size(px(6.)).rounded_full().bg(if enabled && !disabled_by_manuscript { c(theme::accent()) } else { c(theme::line()) }))
+                                    .child(div().flex_1().truncate().text_size(px(12.)).text_color(if enabled { c(theme::text()) } else { c(theme::muted()) }).child(card_label))
+                                    .child(div().text_size(px(10.)).text_color(c(theme::faint())).child(if is_open { "▾" } else { "▸" }))
+                                    .test_support(),
+                            )
+                            .when(i > 0, |d| {
+                                d.child(
+                                    div()
+                                        .id(("pages-front-up", i))
+                                        .role(Role::Button)
+                                        .aria_label(tr!("Move up"))
+                                        .cursor_pointer()
+                                        .size(px(20.))
+                                        .rounded_sm()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .text_size(px(10.5))
+                                        .text_color(c(theme::muted()))
+                                        .hover(|d| d.bg(c(theme::bg_raised())).text_color(c(theme::text())))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.change_export(
+                                                |f, _| {
+                                                    if f.setup.move_front(fp, -1) {
+                                                        f.pages_dirty = true;
+                                                    }
+                                                },
+                                                cx,
+                                            );
+                                        }))
+                                        .child("↑")
+                                        .test_support(),
+                                )
+                            })
+                            .when(i + 1 < order_len, |d| {
+                                d.child(
+                                    div()
+                                        .id(("pages-front-down", i))
+                                        .role(Role::Button)
+                                        .aria_label(tr!("Move down"))
+                                        .cursor_pointer()
+                                        .size(px(20.))
+                                        .rounded_sm()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .text_size(px(10.5))
+                                        .text_color(c(theme::muted()))
+                                        .hover(|d| d.bg(c(theme::bg_raised())).text_color(c(theme::text())))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.change_export(
+                                                |f, _| {
+                                                    if f.setup.move_front(fp, 1) {
+                                                        f.pages_dirty = true;
+                                                    }
+                                                },
+                                                cx,
+                                            );
+                                        }))
+                                        .child("↓")
+                                        .test_support(),
+                                )
+                            })
+                            .child(
+                                mini_toggle(("pages-front-toggle", i), enabled, card_label)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.change_export(
+                                            |f, _| {
+                                                let next = !f.setup.is_enabled(fp);
+                                                f.setup.set_enabled(fp, next);
+                                                if fp == FrontPage::TitlePage {
+                                                    f.title_page = next;
+                                                }
+                                                if next {
+                                                    f.expanded = Some(fp);
+                                                }
+                                                f.pages_dirty = true;
+                                            },
+                                            cx,
+                                        );
+                                    }))
+                                    .test_support(),
+                            ),
+                    )
+                    .when_some(editor_body, |d, body| d.child(div().px(px(11.)).pb(px(11.)).pt(px(4.)).border_t_1().border_color(ca(theme::line(), 0.7)).child(body)))
+            }))
+            .into_any_element()
     }
 
     fn export_option_rows(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -1017,7 +1786,10 @@ impl Workspace {
             )
         };
         if matches!(fmt, Format::Pdf | Format::Word | Format::Html | Format::Epub) {
-            rows.push(toggle_row("export-title-page", tr!("Title page"), f.title_page, |f, v| f.title_page = v));
+            rows.push(toggle_row("export-title-page", tr!("Title page"), f.title_page, |f, v| {
+                f.title_page = v;
+                f.pages_dirty = true;
+            }));
         }
         if (f.title_page && fmt != Format::Markdown && fmt != Format::Text) || fmt == Format::Epub {
             rows.push(opt_row(trc!("book", "Title"), field_box("export-title", f.title.clone())));
@@ -1055,21 +1827,27 @@ impl Workspace {
             rows.push(opt_row(
                 tr!("Paper"),
                 seg("export-paper", Paper::ALL.iter().map(|p| (*p, p.label().to_string())).collect(), f.paper, move |p, cx| {
-                    let _ = ws2.update(cx, |this, cx| this.change_export(
-                        |f, prefs| {
-                            // A Text not changed by hand follows the paper (a book is 11 pt on A5).
-                            let untouched = f.text == default_text(f.style, f.paper, prefs);
-                            f.paper = p;
-                            if untouched {
-                                f.text = default_text(f.style, p, prefs);
-                            }
-                        },
-                        cx,
-                    ));
+                    let _ = ws2.update(cx, |this, cx| {
+                        this.change_export(
+                            |f, prefs| {
+                                // A Text not changed by hand follows the paper (a book is 11 pt on A5).
+                                let untouched = f.text == default_text(f.style, f.paper, prefs);
+                                f.paper = p;
+                                if untouched {
+                                    f.text = default_text(f.style, p, prefs);
+                                }
+                                f.pages_dirty = true;
+                            },
+                            cx,
+                        )
+                    });
                 })
                 .into_any_element(),
             ));
-            rows.push(toggle_row("export-page-numbers", tr!("Page numbers"), f.page_numbers, |f, v| f.page_numbers = v));
+            rows.push(toggle_row("export-page-numbers", tr!("Page numbers"), f.page_numbers, |f, v| {
+                f.page_numbers = v;
+                f.pages_dirty = true;
+            }));
         }
         if fmt == Format::Word {
             let ws2 = ws.clone();
@@ -1094,10 +1872,40 @@ impl Workspace {
             rows.push(opt_row(
                 tr!("Chapter titles"),
                 seg("export-chapter-titles", vec![(false, tr!("Headings").to_string()), (true, tr!("File names").to_string())], f.file_titles, move |v, cx| {
-                    let _ = ws2.update(cx, |this, cx| this.change_export(|f, _| f.file_titles = v, cx));
+                    let _ = ws2.update(cx, |this, cx| {
+                        this.change_export(
+                            |f, _| {
+                                f.file_titles = v;
+                                f.pages_dirty = true;
+                            },
+                            cx,
+                        )
+                    });
                 })
                 .into_any_element(),
             ));
+        }
+        if fmt.visual() {
+            let active_front: Vec<&str> = f.setup.order().into_iter().filter(|&fp| f.setup.is_enabled(fp)).map(pages::front_page_label).collect();
+            let front_summary = if active_front.is_empty() { tr!("None").to_string() } else { active_front.join(" · ") };
+            let control = div()
+                .id("export-open-pages-tab")
+                .flex()
+                .items_center()
+                .gap_2()
+                .max_w(px(210.))
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(f) = this.export_form() {
+                        f.tab = ExportTab::Pages;
+                    }
+                    cx.notify();
+                }))
+                .child(div().min_w_0().truncate().text_size(px(11.5)).text_color(c(theme::text_2())).child(front_summary))
+                .child(div().text_color(c(theme::muted())).child("›"))
+                .test_support()
+                .into_any_element();
+            rows.push(opt_row(tr!("Pages"), control));
         }
         rows
     }
@@ -1196,10 +2004,13 @@ impl Workspace {
                         .hover(|d| d.bg(ca(theme::accent(), 0.1)))
                         .on_click(move |_, _, cx| {
                             let _ = ws.update(cx, |this, cx| {
-                                this.change_export(|f, _| {
-                                    f.text.font = name.to_string();
-                                    f.font_open = false;
-                                }, cx)
+                                this.change_export(
+                                    |f, _| {
+                                        f.text.font = name.to_string();
+                                        f.font_open = false;
+                                    },
+                                    cx,
+                                )
                             });
                         })
                         .child(div().font_family(name).text_size(px(12.5)).text_color(c(theme::text())).child(name))
@@ -1266,13 +2077,16 @@ impl Workspace {
                             .cursor_pointer()
                             .on_click(move |_, _, cx| {
                                 let _ = ws_page.update(cx, |this, cx| {
-                                    this.change_export(|f, p| {
-                                        let page = default_text(Style::Page, f.paper, p);
-                                        f.text.font = page.font;
-                                        f.text.align = page.align;
-                                        f.text.hyphenate = page.hyphenate;
-                                        f.text.paragraphs = page.paragraphs;
-                                    }, cx)
+                                    this.change_export(
+                                        |f, p| {
+                                            let page = default_text(Style::Page, f.paper, p);
+                                            f.text.font = page.font;
+                                            f.text.align = page.align;
+                                            f.text.hyphenate = page.hyphenate;
+                                            f.text.paragraphs = page.paragraphs;
+                                        },
+                                        cx,
+                                    )
                                 });
                             })
                             .child(tr!("Use the page’s settings"))
@@ -1299,129 +2113,376 @@ impl Workspace {
 
     fn render_export_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(Sheet::Export(f)) = &self.sheet else { return div().into_any_element() };
-        let pv = &f.preview;
-        let shadow = vec![BoxShadow { color: hsla(0., 0., 0., 0.18), offset: point(px(0.), px(6.)), blur_radius: px(20.), spread_radius: px(0.), inset: false }];
-        let inner: AnyElement = if let Some(text) = &pv.text {
-            div()
-                .id("export-preview-text")
-                .w_full()
-                .max_w(px(620.))
+
+        // Text / Markdown preview
+        if let Some(text) = &f.preview.text {
+            let book = f.book();
+            let words = book.words();
+            let mut s = vec![trn!("{n} word", "{n} words", words, n = group_thousands(words)).to_string()];
+            if f.whole_book {
+                s.push(trn!("{n} chapter", "{n} chapters", book.chapters.len(), n = book.chapters.len()).to_string());
+            }
+            s.push(trn!("{n} line", "{n} lines", text.lines().count(), n = group_thousands(text.lines().count())).to_string());
+            return div()
+                .id("export-preview")
+                .flex_1()
+                .min_w_0()
                 .h_full()
-                .overflow_y_scroll()
-                .p_5()
-                .rounded_lg()
-                .bg(c(theme::bg()))
+                .rounded_xl()
+                .bg(ca(theme::bg(), 0.92))
                 .border_1()
                 .border_color(c(theme::line()))
-                .font_family(theme::UI)
-                .text_size(px(12.))
-                .line_height(px(19.))
-                .text_color(c(theme::text()))
-                .children(text.split('\n').map(|l| div().min_h(px(19.)).child(l.to_string())).collect::<Vec<_>>())
-                .into_any_element()
-        } else if let Some(image) = &pv.image {
-            let vp = window.viewport_size();
-            let room_w = f32::from(vp.width - crate::sheets::sheet_inset(vp.width) * 2.) - 52. - 340. - 20. - 40.;
-            let room_h = f32::from(vp.height) - 54. - 46. - 52. - 50. - 40. - 44.;
-            let aspect = pv.image_size.1 as f32 / pv.image_size.0.max(1) as f32;
-            let epub = f.format == Format::Epub;
-            let (bezel, radius) = if epub { (12., 12.) } else { (0., 2.) };
-            let mut w = (room_w - 2. * bezel).max(80.);
-            let mut h = w * aspect;
-            if h > room_h - 2. * bezel {
-                h = (room_h - 2. * bezel).max(80.);
-                w = h / aspect.max(0.01);
-            }
-            let page = div()
-                .w(px(w))
-                .h(px(h))
+                .flex()
+                .flex_col()
+                .items_center()
+                .p_5()
+                .gap_3()
+                .child(
+                    div().flex_1().min_h_0().w_full().flex().items_center().justify_center().child(
+                        div()
+                            .id("export-preview-text")
+                            .w_full()
+                            .max_w(px(640.))
+                            .h_full()
+                            .overflow_y_scroll()
+                            .p_5()
+                            .rounded_lg()
+                            .bg(c(theme::bg()))
+                            .border_1()
+                            .border_color(c(theme::line()))
+                            .font_family(theme::UI)
+                            .text_size(px(12.))
+                            .line_height(px(19.))
+                            .text_color(c(theme::text()))
+                            .children(text.split('\n').map(|l| div().min_h(px(19.)).child(l.to_string())).collect::<Vec<_>>()),
+                    ),
+                )
+                .child(div().flex_none().text_size(px(11.5)).text_color(c(theme::muted())).child(s.join(" · ")))
+                .into_any_element();
+        }
+
+        // Visual multi-page Proof Table (Grid / Spread / Single + Zoom + Focus)
+        let pdf = f.preview.pdf.clone();
+        let total_pages = pdf.as_ref().map_or(0, |p| p.pages);
+        let selected = f.preview.page.min(total_pages.saturating_sub(1));
+        let busy = f.preview.busy;
+        let mode = f.view_mode;
+        let zoom = f.zoom;
+        let focus_mode = f.focus_mode;
+        let epub = f.format == Format::Epub;
+        let thumb_px = f.thumb_px();
+        let thumbs = f.preview.thumbs.clone();
+        let fallback_img = f.preview.image.clone();
+        let paper = if epub { Paper::A5 } else { f.paper };
+        let (pw, ph) = paper.size();
+        let aspect = ph / pw.max(1.);
+        let words = f.book().words();
+        let comments_note = if f.format == Format::Word && f.comments {
+            let n: usize = f.book().chapters.iter().map(|c| c.notes.iter().filter(|n| n.comment.is_none() && !n.others.is_empty()).count()).sum();
+            Some(trn!("{n} place with other versions", "{n} places with other versions", n, n = n).to_string())
+        } else {
+            None
+        };
+
+        let shadow = vec![BoxShadow {
+            color: ca(theme::shadow(), theme::palette().shadow_alpha.max(0.22)),
+            offset: point(px(0.), px(6.)),
+            blur_radius: px(18.),
+            spread_radius: px(-2.),
+            inset: false,
+        }];
+
+        let page_card = |idx: usize, card_w: f32, active: bool, show_caption: bool, cx: &mut Context<Self>| -> AnyElement {
+            let card_h = (card_w * aspect).round();
+            let img_opt = thumbs.get(&(idx, thumb_px)).cloned().or_else(|| (idx == selected).then(|| fallback_img.clone()).flatten());
+            let kind = pdf.as_ref().map_or(crate::pdf::PageKind::Body, |p| p.page_kind(idx));
+            let caption = match pages::page_kind_label(kind) {
+                Some(tag) => format!("{} · {tag}", idx + 1),
+                None => format!("{}", idx + 1),
+            };
+            let click_single = active && mode == ViewMode::Grid;
+            let bezel = if epub && mode == ViewMode::Single { 12. } else { 0. };
+            let radius = if epub && mode == ViewMode::Single { 12. } else { 3. };
+            let sheet_el = div()
+                .w(px(card_w))
+                .h(px(card_h))
                 .rounded(px(radius))
                 .overflow_hidden()
                 .bg(gpui_kit::white())
-                .when(!epub, |d| d.shadow(shadow.clone()))
-                .child(img(ImageSource::Render(image.clone())).size_full());
-            if epub {
-                div().p(px(bezel)).rounded(px(26.)).bg(hsla(0., 0., 0.12, 1.)).shadow(shadow).child(page).into_any_element()
+                .when(!epub || mode != ViewMode::Single, |d| {
+                    d.border_1().border_color(if active { c(theme::accent()) } else { ca(theme::line(), 0.9) }).shadow(shadow.clone())
+                })
+                .when_some(img_opt.clone(), |d, image| d.child(img(ImageSource::Render(image)).size_full()))
+                .when(img_opt.is_none(), |d| {
+                    d.flex().items_center().justify_center().text_size(px(11.)).text_color(rgb(0x888888)).child(format!("{}", idx + 1))
+                });
+            let framed = if epub && mode == ViewMode::Single {
+                div().p(px(bezel)).rounded(px(26.)).bg(hsla(0., 0., 0.12, 1.)).shadow(shadow.clone()).child(sheet_el).into_any_element()
             } else {
-                page.into_any_element()
-            }
-        } else {
-            div().text_color(c(theme::muted())).child(tr!("Setting the pages…")).into_any_element()
+                sheet_el.into_any_element()
+            };
+            div()
+                .id(("proof-page", idx))
+                .role(Role::Button)
+                .aria_label(caption.clone())
+                .aria_selected(active)
+                .flex_none()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(6.))
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| this.export_select_page(idx, click_single, cx)))
+                .child(framed)
+                .when(show_caption, |d| {
+                    d.child(
+                        div()
+                            .max_w(px(card_w))
+                            .truncate()
+                            .text_size(px(10.5))
+                            .text_color(if active { c(theme::accent()) } else { c(theme::muted()) })
+                            .child(caption),
+                    )
+                })
+                .test_support()
+                .into_any_element()
         };
-        let bar = match (&pv.text, &pv.pdf) {
-            (Some(t), _) => {
-                let book = f.book();
-                let words = book.words();
-                let mut s = vec![trn!("{n} word", "{n} words", words, n = group_thousands(words)).to_string()];
-                if f.whole_book {
-                    s.push(trn!("{n} chapter", "{n} chapters", book.chapters.len(), n = book.chapters.len()).to_string());
+
+        let vp = window.viewport_size();
+        let canvas_h = (f32::from(vp.height) - 210.).max(260.);
+        let canvas_w = (f32::from(vp.width) - 80. - if focus_mode { 0. } else { 360. }).max(280.);
+
+        let proof_inner: AnyElement = if total_pages == 0 {
+            div().size_full().flex().items_center().justify_center().text_color(c(theme::muted())).child(tr!("Setting the pages…")).into_any_element()
+        } else {
+            match mode {
+                ViewMode::Grid => {
+                    let base = if total_pages == 1 { 360. } else { 290. };
+                    let card_w = (base * zoom as f32 / 100.).clamp(112., 480.);
+                    let pages_el: Vec<AnyElement> = (0..total_pages).map(|i| page_card(i, card_w, i == selected, true, cx)).collect();
+                    div()
+                        .id("pages-grid")
+                        .size_full()
+                        .overflow_y_scroll()
+                        .p(px(20.))
+                        .child(div().w_full().flex().flex_wrap().justify_center().gap(px(20.)).children(pages_el))
+                        .test_support()
+                        .into_any_element()
                 }
-                s.push(trn!("{n} line", "{n} lines", t.lines().count(), n = group_thousands(t.lines().count())).to_string());
-                div().child(s.join(" · ")).into_any_element()
+                ViewMode::Spread => {
+                    let (left_i, right_i) = spread_pair(selected, total_pages);
+                    let base_h = (canvas_h - 64.).max(220.);
+                    let base_w = ((canvas_w - 72.) / 2.).min(base_h / aspect.max(0.1)).max(140.);
+                    let card_w = (base_w * zoom as f32 / 100.).clamp(120., 560.);
+                    let card_h = (card_w * aspect).round();
+                    let can_prev = left_i.or(right_i).unwrap_or(0) > 0;
+                    let last_shown = right_i.or(left_i).unwrap_or(0);
+                    let can_next = last_shown + 1 < total_pages;
+                    let prev_target = match (left_i, right_i) {
+                        (Some(1), _) => 0,
+                        (Some(l), _) => l.saturating_sub(2),
+                        _ => 0,
+                    };
+                    let next_target = (last_shown + 1).min(total_pages.saturating_sub(1));
+                    let blank_placeholder = div().w(px(card_w)).h(px(card_h)).rounded(px(3.)).border_1().border_dashed().border_color(ca(theme::line(), 0.7));
+
+                    div()
+                        .id("pages-spread")
+                        .size_full()
+                        .overflow_y_scroll()
+                        .p(px(20.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .gap(px(16.))
+                        .child(nav_arrow("export-page-prev", tr!("Previous"), "‹", can_prev, cx.listener(move |this, _, _, cx| this.export_turn(prev_target, cx))))
+                        .child(
+                            div()
+                                .flex()
+                                .items_start()
+                                .gap(px(2.))
+                                .child(match left_i {
+                                    Some(i) => page_card(i, card_w, i == selected, true, cx),
+                                    None => blank_placeholder.into_any_element(),
+                                })
+                                .when_some(right_i, |d, i| d.child(page_card(i, card_w, i == selected, true, cx))),
+                        )
+                        .child(nav_arrow("export-page-next", tr!("Next"), "›", can_next, cx.listener(move |this, _, _, cx| this.export_turn(next_target, cx))))
+                        .test_support()
+                        .into_any_element()
+                }
+                ViewMode::Single => {
+                    let base_h = (canvas_h - 64.).max(240.);
+                    let base_w = (canvas_w - 110.).min(base_h / aspect.max(0.1)).max(160.);
+                    let card_w = (base_w * zoom as f32 / 100.).clamp(160., 760.);
+                    let can_prev = selected > 0;
+                    let can_next = selected + 1 < total_pages;
+
+                    div()
+                        .id("pages-single")
+                        .size_full()
+                        .overflow_y_scroll()
+                        .p(px(20.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .gap(px(18.))
+                        .child(nav_arrow("export-page-prev", tr!("Previous"), "‹", can_prev, cx.listener(move |this, _, _, cx| this.export_turn(selected.saturating_sub(1), cx))))
+                        .child(page_card(selected, card_w, false, true, cx))
+                        .child(nav_arrow("export-page-next", tr!("Next"), "›", can_next, cx.listener(move |this, _, _, cx| this.export_turn(selected + 1, cx))))
+                        .test_support()
+                        .into_any_element()
+                }
             }
-            (None, Some(pdf)) => {
-                let (page, pages) = (pv.page, pdf.pages);
-                let comments = if f.format == Format::Word && f.comments {
-                    let n: usize = f.book().chapters.iter().map(|c| c.notes.iter().filter(|n| n.comment.is_none() && !n.others.is_empty()).count()).sum();
-                    Some(trn!("{n} place with other versions", "{n} places with other versions", n, n = n).to_string())
-                } else {
-                    None
-                };
-                let info = if f.format == Format::Epub {
-                    let ch = f.book().chapters.len();
-                    trn!("{n} chapter", "{n} chapters", ch, n = ch).to_string()
-                } else {
-                    let mut s = trn!("{page} of {n} page", "{page} of {n} pages", pages, page = page + 1, n = group_thousands(pages)).to_string();
-                    s.push_str(&format!(" · {}", f.paper.label()));
-                    if let Some(c) = comments {
-                        s.push_str(&format!(" · {c}"));
-                    }
-                    s
-                };
+        };
+
+        let page_status = if total_pages == 0 {
+            tr!("Setting the pages…").to_string()
+        } else {
+            trn!("Page {page} of {n}", "Page {page} of {n}", total_pages, page = selected + 1, n = group_thousands(total_pages))
+        };
+        let words_status = trn!("{n} word", "{n} words", words, n = group_thousands(words));
+        let view_modes = [
+            (ViewMode::Grid, trc!("page view", "Grid")),
+            (ViewMode::Spread, trc!("page view", "Spread")),
+            (ViewMode::Single, trc!("page view", "Single")),
+        ];
+
+        let bottom_bar = div()
+            .flex_none()
+            .pt(px(10.))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(12.))
+            .text_size(px(11.5))
+            .text_color(c(theme::muted()))
+            .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap_4()
+                    .gap(px(8.))
+                    .child(div().text_color(c(theme::text_2())).child(page_status))
+                    .child("·")
+                    .child(words_status)
+                    .child("·")
+                    .child(paper.label())
+                    .when_some(comments_note, |d, note| d.child("·").child(note)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(c(theme::line()))
+                    .overflow_hidden()
+                    .children(view_modes.into_iter().enumerate().map(|(i, (m, vlabel))| {
+                        let on = mode == m;
+                        div()
+                            .id(("pages-view-mode", i))
+                            .role(Role::RadioButton)
+                            .aria_label(vlabel)
+                            .aria_selected(on)
+                            .cursor_pointer()
+                            .px(px(10.))
+                            .py(px(3.))
+                            .text_size(px(11.5))
+                            .when(i > 0, |d| d.border_l_1().border_color(c(theme::line())))
+                            .when(on, |d| d.bg(ca(theme::accent(), 0.22)).text_color(c(theme::text())))
+                            .when(!on, |d| d.text_color(c(theme::muted())).hover(|d| d.text_color(c(theme::text_2()))))
+                            .on_click(cx.listener(move |this, _, _, cx| this.export_set_view_mode(m, cx)))
+                            .child(vlabel)
+                            .test_support()
+                    })),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
                     .child(
                         div()
-                            .id("export-page-prev")
-                            .px_2()
+                            .id("pages-zoom-out")
+                            .role(Role::Button)
+                            .aria_label(tr!("Zoom out"))
                             .cursor_pointer()
-                            .text_color(if page > 0 { c(theme::text_2()) } else { c(theme::faint()) })
-                            .on_click(cx.listener(move |this, _, _, cx| this.export_turn(page.saturating_sub(1), cx)))
-                            .child("‹")
+                            .size(px(24.))
+                            .rounded_md()
+                            .border_1()
+                            .border_color(c(theme::line()))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_color(c(theme::text_2()))
+                            .hover(|d| d.bg(c(theme::bg_raised())).text_color(c(theme::text())))
+                            .on_click(cx.listener(|this, _, _, cx| this.export_step_zoom(-1, cx)))
+                            .child("−")
                             .test_support(),
                     )
-                    .child(info)
                     .child(
                         div()
-                            .id("export-page-next")
-                            .px_2()
+                            .id("pages-zoom-reset")
+                            .role(Role::Button)
+                            .aria_label(tr!("Reset zoom"))
                             .cursor_pointer()
-                            .text_color(if page + 1 < pages { c(theme::text_2()) } else { c(theme::faint()) })
-                            .on_click(cx.listener(move |this, _, _, cx| this.export_turn(page + 1, cx)))
-                            .child("›")
+                            .min_w(px(44.))
+                            .text_center()
+                            .text_size(px(11.5))
+                            .text_color(c(theme::text_2()))
+                            .hover(|d| d.text_color(c(theme::accent())))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(f) = this.export_form() {
+                                    f.zoom = if f.view_mode == ViewMode::Grid { 65 } else { 100 };
+                                }
+                                cx.notify();
+                            }))
+                            .child(format!("{zoom}%"))
                             .test_support(),
                     )
-                    .into_any_element()
-            }
-            _ => div().into_any_element(),
-        };
+                    .child(
+                        div()
+                            .id("pages-zoom-in")
+                            .role(Role::Button)
+                            .aria_label(tr!("Zoom in"))
+                            .cursor_pointer()
+                            .size(px(24.))
+                            .rounded_md()
+                            .border_1()
+                            .border_color(c(theme::line()))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_color(c(theme::text_2()))
+                            .hover(|d| d.bg(c(theme::bg_raised())).text_color(c(theme::text())))
+                            .on_click(cx.listener(|this, _, _, cx| this.export_step_zoom(1, cx)))
+                            .child("+")
+                            .test_support(),
+                    ),
+            );
+
         div()
             .id("export-preview")
             .flex_1()
             .min_w_0()
             .h_full()
-            .rounded_lg()
-            .bg(ca(theme::line(), 0.55))
             .flex()
             .flex_col()
-            .items_center()
-            .p_5()
-            .gap_3()
-            .child(div().flex_1().min_h_0().w_full().flex().items_center().justify_center().child(inner))
-            .child(div().flex_none().text_size(px(11.5)).text_color(c(theme::muted())).child(bar))
-            .when(pv.busy && pv.image.is_some() && pv.text.is_none(), |d| d.opacity(0.85))
+            .child(
+                div()
+                    .id("pages-canvas")
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .rounded_xl()
+                    .bg(ca(theme::bg(), 0.92))
+                    .border_1()
+                    .border_color(c(theme::line()))
+                    .overflow_hidden()
+                    .when(busy && total_pages > 0, |d| d.opacity(0.8))
+                    .child(proof_inner)
+                    .test_support(),
+            )
+            .child(bottom_bar)
             .into_any_element()
     }
 }
@@ -1480,9 +2541,6 @@ fn set_style(f: &mut ExportForm, style: Style, p: &Prefs) {
     }
 }
 
-/// Wide enough for a sharp page on a Retina screen.
-const PREVIEW_PX: u32 = 1100;
-
 pub(crate) fn render_image(b: crate::pdf::Bitmap) -> Arc<RenderImage> {
     let buf = image::RgbaImage::from_raw(b.width, b.height, b.bgra).unwrap_or_else(|| image::RgbaImage::new(1, 1));
     Arc::new(RenderImage::new(vec![image::Frame::new(buf)]))
@@ -1495,6 +2553,67 @@ fn spacing_label(s: f32) -> String {
 
 fn label(t: &'static str) -> impl IntoElement {
     div().pt_3().pb_1().text_size(px(10.)).text_color(c(theme::faint())).child(t)
+}
+
+fn micro_label(text: impl Into<SharedString>) -> Div {
+    div().text_size(px(10.)).text_color(c(theme::muted())).child(text.into())
+}
+
+fn nav_arrow(id: &'static str, label: &'static str, glyph: &'static str, enabled: bool, on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> impl IntoElement {
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label)
+        .cursor_pointer()
+        .size(px(34.))
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px(18.))
+        .text_color(if enabled { c(theme::text_2()) } else { c(theme::faint()) })
+        .when(enabled, |d| d.hover(|d| d.bg(c(theme::bg_raised())).text_color(c(theme::text()))).on_click(on_click))
+        .child(glyph)
+        .test_support()
+}
+
+fn mini_toggle(id: impl Into<ElementId>, on: bool, label: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .role(Role::Switch)
+        .aria_label(label)
+        .aria_toggled(crate::workspace::toggled(on))
+        .cursor_pointer()
+        .w(px(30.))
+        .h(px(17.))
+        .rounded_full()
+        .p(px(2.))
+        .bg(if on { c(theme::accent()) } else { c(theme::line()) })
+        .flex()
+        .items_center()
+        .when(on, |d| d.justify_end())
+        .child(div().size(px(13.)).rounded_full().bg(c(theme::bg_raised())))
+}
+
+fn page_field_box(id: impl Into<ElementId>, field: &Entity<TextView>, min_h: f32, cx: &App) -> impl IntoElement {
+    let focus = field.read(cx).focus.clone();
+    div()
+        .id(id)
+        .w_full()
+        .min_h(px(min_h))
+        .px(px(9.))
+        .py(px(5.))
+        .rounded_md()
+        .bg(c(theme::bg_raised()))
+        .border_1()
+        .border_color(c(theme::line()))
+        .hover(|d| d.border_color(c(theme::muted())))
+        .cursor_text()
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            window.focus(&focus, cx);
+        })
+        .child(field.clone())
+        .test_support()
 }
 
 fn opt_row(name: &'static str, control: AnyElement) -> AnyElement {
@@ -1530,7 +2649,7 @@ fn seg_in<T: std::marker::Copy + PartialEq + 'static>(id: &'static str, options:
         let set = set.clone();
         div()
             .id((id, i))
-            .px_2()
+            .px_1p5()
             .map(|d| if wide { d.flex_1().flex().justify_center().py_1() } else { d.py_0p5() })
             .text_size(px(11.5))
             .cursor_pointer()
@@ -1572,7 +2691,7 @@ fn seg2(id: &'static str, options: Vec<(bool, String, String, bool)>, current: b
 
 #[cfg(test)]
 mod tests {
-    use super::{first_heading, Format, TextMemo};
+    use super::{first_heading, spread_pair, Format, TextMemo};
     use export::{Style, Text};
 
     #[test]
@@ -1598,5 +2717,15 @@ mod tests {
         assert_eq!(first_heading("\n# The garret\n\nText").as_deref(), Some("The garret"));
         assert_eq!(first_heading("## Two\n").as_deref(), Some("Two"));
         assert_eq!(first_heading("Text first\n# Later\n"), None);
+    }
+
+    #[test]
+    fn spread_pairing_puts_cover_on_right() {
+        assert_eq!(spread_pair(0, 5), (None, Some(0)));
+        assert_eq!(spread_pair(1, 5), (Some(1), Some(2)));
+        assert_eq!(spread_pair(2, 5), (Some(1), Some(2)));
+        assert_eq!(spread_pair(3, 5), (Some(3), Some(4)));
+        assert_eq!(spread_pair(4, 5), (Some(3), Some(4)));
+        assert_eq!(spread_pair(5, 6), (Some(5), None));
     }
 }

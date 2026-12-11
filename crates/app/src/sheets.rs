@@ -36,7 +36,6 @@ pub enum Sheet {
     NewProject(Box<crate::project_sheets::NewProjectForm>),
     ProjectType(crate::project_sheets::FirstOpen),
     Characters(Box<crate::characters_ui::CharacterEditor>),
-    Pages(Box<crate::pages_ui::PagesStudio>),
 }
 
 impl Sheet {
@@ -49,7 +48,7 @@ impl Sheet {
     }
 
     fn full(&self) -> bool {
-        matches!(self, Sheet::Pages(_))
+        matches!(self, Sheet::Export(_))
     }
 }
 
@@ -453,7 +452,7 @@ impl Workspace {
 
     pub fn close_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.flush_characters();
-        self.flush_pages();
+        self.flush_export_pages();
         self.sheet = None;
         crate::assist::close_menu(cx);
         self.model_search = None;
@@ -533,7 +532,6 @@ impl Workspace {
                 self.render_first_open(form, cx)
             }
             Sheet::Characters(_) => self.render_characters(window, cx),
-            Sheet::Pages(_) => self.render_pages(window, cx),
         };
         let compact = self.sheet.as_ref().is_some_and(Sheet::compact);
         let wide = self.sheet.as_ref().is_some_and(Sheet::wide);

@@ -1115,11 +1115,6 @@
     "{n} слова.",
     "{n} слов."
   ],
-  "{page} of {n} page": [
-    "{page} из {n} страницы",
-    "{page} из {n} страниц",
-    "{page} из {n} страниц"
-  ],
   "{path} already exists": "{path} уже существует",
   "{reason} Nothing is renamed or moved unless you say so.": "{reason} Без вашего согласия ничего не будет переименовано или перемещено.",
   "{service} · ON THIS MAC": "{service} · НА ЭТОМ MAC",
@@ -1568,16 +1563,12 @@
   "A quote that opens the book…": "Цитата, открывающая книгу…",
   "Attribution": "Авторство",
   "Attribution (optional)": "Авторство (необязательно)",
-  "Author name": "Имя автора",
   "Book & Page": "Книга и Страница",
-  "Book or document title": "Название книги или документа",
-  "Couldn’t export: {error}": "Не удалось экспортировать: {error}",
   "Credit / Byline": "Подпись / Примечание",
   "Credit or byline (optional)": "Подпись или примечание (необязательно)",
   "Dedication": "Посвящение",
   "Dedication text": "Текст посвящения",
   "Epigraph": "Эпиграф",
-  "Export PDF…": "Экспорт PDF…",
   "FORMAT & PAPER": "ФОРМАТ И БУМАГА",
   "File names as titles": "Имена файлов как заголовки",
   "Focus": "Фокус",
@@ -1593,8 +1584,6 @@
     "Страница {page} из {n}"
   ],
   "Pages": "Страницы",
-  "Pages & Preview…": "Страницы и просмотр…",
-  "Pages & preview": "Страницы и просмотр",
   "Part": "Часть",
   "Previous": "Назад",
   "Quote": "Цитата",
@@ -1608,5 +1597,6 @@
   "Zoom in": "Увеличить",
   "Zoom out": "Уменьшить",
   "Open Demo Project": "Открыть демо-проект",
-  "+ open demo project": "+ открыть демо-проект"
+  "+ open demo project": "+ открыть демо-проект",
+  "None": "Нет"
 }

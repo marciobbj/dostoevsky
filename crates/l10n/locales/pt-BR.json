@@ -1047,10 +1047,6 @@
     "{n} palavra.",
     "{n} palavras."
   ],
-  "{page} of {n} page": [
-    "{page} de {n} página",
-    "{page} de {n} páginas"
-  ],
   "{path} already exists": "{path} já existe",
   "{reason} Nothing is renamed or moved unless you say so.": "{reason} Nada é renomeado nem movido sem você pedir.",
   "{service} · ON THIS MAC": "{service} · NESTE MAC",
@@ -1474,16 +1470,12 @@
   "A quote that opens the book…": "Uma citação que abre o livro…",
   "Attribution": "Autoria",
   "Attribution (optional)": "Autoria (opcional)",
-  "Author name": "Nome do autor",
   "Book & Page": "Livro e Página",
-  "Book or document title": "Título do livro ou documento",
-  "Couldn’t export: {error}": "Não foi possível exportar: {error}",
   "Credit / Byline": "Crédito / Sub-autor",
   "Credit or byline (optional)": "Crédito ou sub-autor (opcional)",
   "Dedication": "Dedicatória",
   "Dedication text": "Texto da dedicatória",
   "Epigraph": "Epígrafe",
-  "Export PDF…": "Exportar PDF…",
   "FORMAT & PAPER": "FORMATO E PAPEL",
   "File names as titles": "Nomes dos arquivos como títulos",
   "Focus": "Foco",
@@ -1498,8 +1490,6 @@
     "Página {page} de {n}"
   ],
   "Pages": "Páginas",
-  "Pages & Preview…": "Páginas e visualização…",
-  "Pages & preview": "Páginas e visualização",
   "Part": "Parte",
   "Previous": "Anterior",
   "Quote": "Citação",
@@ -1513,5 +1503,6 @@
   "Zoom in": "Aumentar zoom",
   "Zoom out": "Diminuir zoom",
   "Open Demo Project": "Abrir projeto de demonstração",
-  "+ open demo project": "+ abrir projeto de demonstração"
+  "+ open demo project": "+ abrir projeto de demonstração",
+  "None": "Nenhuma"
 }

@@ -867,7 +867,6 @@ impl Ui {
                 Sheet::NewProject(_) => "new-project",
                 Sheet::ProjectType(_) => "project-type",
                 Sheet::Characters(_) => "characters",
-                Sheet::Pages(_) => "pages",
             })
         })
     }
