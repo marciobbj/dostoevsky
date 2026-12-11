@@ -108,15 +108,17 @@ impl Workspace {
         let w = f32::from(window.viewport_size().width);
         let right = w - crate::workspace::count_right(w, crate::workspace::HeaderEdges::of(window));
 
+        let col_w = px(74.);
         let cell = |text: String, dim: bool| {
-            div().w(px(70.)).flex_none().text_right().text_color(if dim { c(theme::muted()) } else { c(theme::text()) }).child(text)
+            div().w(col_w).flex_none().text_right().whitespace_nowrap().text_color(if dim { c(theme::muted()) } else { c(theme::text()) }).child(text)
         };
         let row = |label: &'static str, values: Vec<(String, bool)>| {
             div()
                 .flex()
                 .items_center()
+                .gap(px(8.))
                 .py(px(3.))
-                .child(div().flex_1().min_w_0().text_color(c(theme::text_2())).child(label))
+                .child(div().flex_1().min_w_0().whitespace_nowrap().text_color(c(theme::text_2())).child(label))
                 .children(values.into_iter().map(|(v, dim)| cell(v, dim)))
         };
         let table = div()
@@ -126,11 +128,12 @@ impl Workspace {
                 d.child(
                     div()
                         .flex()
+                        .gap(px(8.))
                         .pb(px(4.))
                         .text_size(px(10.5))
                         .text_color(c(theme::faint()))
                         .child(div().flex_1())
-                        .children(cols.iter().map(|col| div().w(px(70.)).flex_none().text_right().child(col.label))),
+                        .children(cols.iter().map(|col| div().w(col_w).flex_none().text_right().whitespace_nowrap().child(col.label))),
                 )
             })
             .child(row(tr!("words"), cols.iter().map(|k| (thousands(k.words), false)).collect()))
@@ -142,12 +145,13 @@ impl Workspace {
                     .id("reading-ease")
                     .flex()
                     .items_start()
+                    .gap(px(8.))
                     .py(px(3.))
-                    .child(div().flex_1().min_w_0().text_color(c(theme::text_2())).child(tr!("reading ease")))
+                    .child(div().flex_1().min_w_0().whitespace_nowrap().text_color(c(theme::text_2())).child(tr!("reading ease")))
                     .children(cols.iter().map(|k| match k.ease() {
                         None => cell("—".into(), true).into_any_element(),
                         Some(e) => div()
-                            .w(px(70.))
+                            .w(col_w)
                             .flex_none()
                             .flex()
                             .flex_col()
@@ -163,7 +167,7 @@ impl Workspace {
         let panel = div()
             .id("count")
             .occlude()
-            .w(px(if heads { 140. + 70. * cols.len() as f32 } else { 250. }))
+            .min_w(px(if heads { 188. + 74. * cols.len() as f32 } else { 310. }))
             .p(px(14.))
             .pt(px(10.))
             .rounded(px(8.))
@@ -184,9 +188,10 @@ impl Workspace {
                     .flex()
                     .justify_between()
                     .items_baseline()
+                    .gap(px(12.))
                     .mb(px(6.))
-                    .child(div().font_family(theme::hand()).text_size(theme::hand_px(20.)).text_color(c(theme::accent())).child(tr!("Statistics")))
-                    .when(in_project, |d| d.child(div().text_size(px(10.5)).text_color(c(theme::faint())).child(tr!("notes not counted")))),
+                    .child(div().font_family(theme::hand()).text_size(theme::hand_px(20.)).whitespace_nowrap().text_color(c(theme::accent())).child(tr!("Statistics")))
+                    .when(in_project, |d| d.child(div().text_size(px(10.5)).whitespace_nowrap().text_color(c(theme::faint())).child(tr!("notes not counted")))),
             )
             .child(table)
             .child(div().h(px(1.)).my(px(9.)).bg(c(theme::menu_sep())))
@@ -195,17 +200,20 @@ impl Workspace {
                     .flex()
                     .justify_between()
                     .items_center()
+                    .gap(px(12.))
                     .py(px(3.))
-                    .child(div().text_color(c(theme::text_2())).child(tr!("header shows")))
+                    .child(div().whitespace_nowrap().text_color(c(theme::text_2())).child(tr!("header shows")))
                     .child(
                         div()
                             .id("counter-shows")
+                            .flex_none()
                             .px(px(8.))
                             .py(px(1.))
                             .rounded(px(5.))
                             .border_1()
                             .border_color(c(theme::menu_border()))
                             .text_size(px(11.5))
+                            .whitespace_nowrap()
                             .text_color(c(theme::text()))
                             .cursor_pointer()
                             .hover(|d| d.border_color(c(theme::accent())))

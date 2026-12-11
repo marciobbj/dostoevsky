@@ -104,10 +104,21 @@ fn win_3_count() {
     assert_eq!(cols.iter().map(|c| (c.label, c.words)).collect::<Vec<_>>(), [("selection", 3), ("document", 11)]);
 
     ui.click_id("counter");
+    let card = ui.element("count").bounds();
+    let pill = ui.element("counter-shows").bounds();
+    assert!(pill.right() <= card.right(), "counter-shows {pill:?} must stay inside count card {card:?}");
     ui.click_id("counter-shows");
     assert_eq!(ui.read(|_, cx| Prefs::get(cx).counter_shows), crate::prefs::CounterShows::Words);
     assert_eq!(ui.counter(), "3 words selected");
     assert!(!ui.has_element("count-ghosted-here"), "cuts are never counted (CUT-13)");
+
+    // Longer localized labels (such as Portuguese) also stay inside the card.
+    l10n::set_for_thread(Some(l10n::Lang::PtBr));
+    ui.set_prefs(|p| p.counter_shows = crate::prefs::CounterShows::WordsChars);
+    let card_pt = ui.element("count").bounds();
+    let pill_pt = ui.element("counter-shows").bounds();
+    l10n::set_for_thread(None);
+    assert!(pill_pt.right() <= card_pt.right(), "pt-BR counter-shows {pill_pt:?} must stay inside count card {card_pt:?}");
 }
 
 #[test]
