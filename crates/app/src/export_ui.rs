@@ -2207,12 +2207,11 @@ impl Workspace {
                 .w(px(card_w))
                 .h(px(card_h))
                 .rounded(px(radius))
-                .overflow_hidden()
                 .bg(gpui_kit::white())
                 .when(!epub || mode != ViewMode::Single, |d| {
                     d.border_1().border_color(if active { c(theme::accent()) } else { ca(theme::line(), 0.9) }).shadow(shadow.clone())
                 })
-                .when_some(img_opt.clone(), |d, image| d.child(img(ImageSource::Render(image)).size_full()))
+                .when_some(img_opt.clone(), |d, image| d.child(img(ImageSource::Render(image)).size_full().rounded(px(radius))))
                 .when(img_opt.is_none(), |d| {
                     d.flex().items_center().justify_center().text_size(px(11.)).text_color(rgb(0x888888)).child(format!("{}", idx + 1))
                 });
@@ -2238,7 +2237,8 @@ impl Workspace {
                     d.child(
                         div()
                             .max_w(px(card_w))
-                            .truncate()
+                            .text_center()
+                            .whitespace_nowrap()
                             .text_size(px(10.5))
                             .text_color(if active { c(theme::accent()) } else { c(theme::muted()) })
                             .child(caption),
@@ -2253,7 +2253,7 @@ impl Workspace {
         let canvas_w = (f32::from(vp.width) - 80. - if focus_mode { 0. } else { 360. }).max(280.);
 
         let proof_inner: AnyElement = if total_pages == 0 {
-            div().size_full().flex().items_center().justify_center().text_color(c(theme::muted())).child(tr!("Setting the pages…")).into_any_element()
+            div().flex_1().min_h_0().w_full().flex().items_center().justify_center().text_color(c(theme::muted())).child(tr!("Setting the pages…")).into_any_element()
         } else {
             match mode {
                 ViewMode::Grid => {
@@ -2262,7 +2262,9 @@ impl Workspace {
                     let pages_el: Vec<AnyElement> = (0..total_pages).map(|i| page_card(i, card_w, i == selected, true, cx)).collect();
                     div()
                         .id("pages-grid")
-                        .size_full()
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
                         .overflow_y_scroll()
                         .p(px(20.))
                         .child(div().w_full().flex().flex_wrap().justify_center().gap(px(20.)).children(pages_el))
@@ -2288,7 +2290,9 @@ impl Workspace {
 
                     div()
                         .id("pages-spread")
-                        .size_full()
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
                         .overflow_y_scroll()
                         .p(px(20.))
                         .flex()
@@ -2320,7 +2324,9 @@ impl Workspace {
 
                     div()
                         .id("pages-single")
-                        .size_full()
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
                         .overflow_y_scroll()
                         .p(px(20.))
                         .flex()
@@ -2473,6 +2479,8 @@ impl Workspace {
                     .flex_1()
                     .min_h_0()
                     .w_full()
+                    .flex()
+                    .flex_col()
                     .rounded_xl()
                     .bg(ca(theme::bg(), 0.92))
                     .border_1()

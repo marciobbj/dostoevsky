@@ -66,3 +66,17 @@ fn open_configure_page_types_view_modes_and_persist() {
     assert!(toc_on);
     assert_eq!(persisted_paper, Paper::Trade);
 }
+
+#[test]
+fn grid_scroll_area_stays_strictly_above_bottom_bar() {
+    let body = "# Chapter One\n\n".to_string() + &"On an exceptionally hot evening early in July a young man came out of the garret.\n\n".repeat(90);
+    let mut ui = Ui::open(&body);
+    ui.keys("cmd-shift-e");
+    ui.click_id(("pages-view-mode", 0usize));
+    ui.settle();
+    let grid = ui.element("pages-grid").bounds();
+    let canvas = ui.element("pages-canvas").bounds();
+    let bar = ui.element(("pages-view-mode", 0usize)).bounds();
+    assert!(grid.bottom() <= canvas.bottom(), "grid {grid:?} must not overflow canvas {canvas:?}");
+    assert!(canvas.bottom() <= bar.top(), "canvas {canvas:?} must stay above bottom bar {bar:?}");
+}
