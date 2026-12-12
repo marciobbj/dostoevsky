@@ -286,7 +286,7 @@ fn update_button_shows_dot_and_opens_release_when_available() {
         move |cx| {
             crate::updates::set_footer_state_for_test(
                 cx,
-                crate::updates::FooterUpdateState::Available { version: "9.9.9".into(), url },
+                crate::updates::FooterUpdateState::Available { version: "9.9.9".into(), url, asset: None },
             );
         }
     });
@@ -294,5 +294,14 @@ fn update_button_shows_dot_and_opens_release_when_available() {
     assert!(ui.has_element("foot-update-dot"), "accent dot highlights an available release");
     ui.click_id("foot-update");
     assert_eq!(ui.app.opened_url().as_deref(), Some(url.as_str()));
+
+    ui.with_app(|cx| {
+        crate::updates::set_footer_state_for_test(
+            cx,
+            crate::updates::FooterUpdateState::Downloading { version: "9.9.9".into() },
+        );
+    });
+    ui.draw();
+    assert!(!ui.has_element("foot-update-dot"), "dot hides while downloading");
 }
 

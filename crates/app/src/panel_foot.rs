@@ -141,15 +141,24 @@ impl Workspace {
             .test_support();
         let update_state = crate::updates::footer_state(cx);
         let update_available = matches!(update_state, crate::updates::FooterUpdateState::Available { .. });
-        let update_checking = matches!(update_state, crate::updates::FooterUpdateState::Checking);
+        let update_busy = matches!(
+            update_state,
+            crate::updates::FooterUpdateState::Checking | crate::updates::FooterUpdateState::Downloading { .. }
+        );
         let update_tip = match &update_state {
             crate::updates::FooterUpdateState::Checking => tr!("Checking for updates…").to_string(),
-            crate::updates::FooterUpdateState::Available { version, .. } => tr!("Update available: v{version} · click to download", version = version),
+            crate::updates::FooterUpdateState::Downloading { version } => tr!("Downloading Dostoevsky {version}…", version = version),
+            crate::updates::FooterUpdateState::Available { version, asset: Some(_), .. } => {
+                tr!("Update available: v{version} · click to install", version = version)
+            }
+            crate::updates::FooterUpdateState::Available { version, asset: None, .. } => {
+                tr!("Update available: v{version} · click to download", version = version)
+            }
             crate::updates::FooterUpdateState::UpToDate => tr!("Up to date · v{version}", version = env!("CARGO_PKG_VERSION")),
             _ => tr!("Check for updates · v{version}", version = env!("CARGO_PKG_VERSION")),
         };
-        let update_btn = foot_button("foot-update", "chrome/update.svg", tr!("Check for updates"), !update_checking)
-            .when(update_checking, |d| d.opacity(0.5))
+        let update_btn = foot_button("foot-update", "chrome/update.svg", tr!("Check for updates"), !update_busy)
+            .when(update_busy, |d| d.opacity(0.5))
             .when(update_available, |d| {
                 d.child(div().id("foot-update-dot").absolute().right(px(4.)).top(px(4.)).size(px(6.)).rounded_full().bg(c(theme::accent())).test_support())
             })

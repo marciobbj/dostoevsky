@@ -120,6 +120,7 @@ pub use footer_check::set_footer_state_for_test;
 
 /// Lightweight GitHub Releases update checker backing the bottom-left footer button in every build.
 mod footer_check {
+    use std::path::{Path, PathBuf};
     use std::time::Duration;
 
     use gpui_kit::{App, Global};
@@ -131,6 +132,14 @@ mod footer_check {
     const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
     const DEFAULT_RELEASES_API: &str = "https://api.github.com/repos/marciobbj/dostoevsky/releases/latest";
     const DEFAULT_RELEASES_PAGE: &str = "https://github.com/marciobbj/dostoevsky/releases";
+    const MAX_INSTALLER_BYTES: u64 = 512 * 1024 * 1024;
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ReleaseAsset {
+        pub name: String,
+        pub url: String,
+        pub size: Option<u64>,
+    }
 
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub enum FooterUpdateState {
@@ -138,7 +147,8 @@ mod footer_check {
         Idle,
         Checking,
         UpToDate,
-        Available { version: String, url: String },
+        Available { version: String, url: String, asset: Option<ReleaseAsset> },
+        Downloading { version: String },
         Failed,
     }
 
@@ -148,11 +158,30 @@ mod footer_check {
     impl Global for FooterUpdate {}
 
     #[derive(Deserialize)]
+    struct GithubAsset {
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        browser_download_url: String,
+        #[serde(default)]
+        size: Option<u64>,
+    }
+
+    #[derive(Deserialize)]
     struct GithubRelease {
         #[serde(default)]
         tag_name: String,
         #[serde(default)]
         html_url: String,
+        #[serde(default)]
+        assets: Vec<GithubAsset>,
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ParsedRelease {
+        pub version: String,
+        pub url: String,
+        pub asset: Option<ReleaseAsset>,
     }
 
     pub fn footer_state(cx: &App) -> FooterUpdateState {
@@ -165,7 +194,61 @@ mod footer_check {
         cx.refresh_windows();
     }
 
-    pub fn parse_release_json(body: &str, ours: &str) -> Result<Option<(String, String)>, String> {
+    fn safe_asset_name(name: &str) -> Option<String> {
+        let name = name.trim();
+        let valid = !name.is_empty() && !name.starts_with('.') && name.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
+        valid.then(|| name.to_string())
+    }
+
+    fn url_allowed(url: &str, allow_http: bool) -> bool {
+        url.starts_with("https://") || (allow_http && url.starts_with("http://"))
+    }
+
+    fn pick_installer_asset(assets: &[GithubAsset], os: &str, arch: &str, allow_http: bool) -> Option<ReleaseAsset> {
+        let valid = |a: &GithubAsset| -> Option<ReleaseAsset> {
+            let name = safe_asset_name(&a.name)?;
+            let url = a.browser_download_url.trim();
+            if !url_allowed(url, allow_http) {
+                return None;
+            }
+            Some(ReleaseAsset { name, url: url.to_string(), size: a.size })
+        };
+        match os {
+            "windows" => {
+                let msis: Vec<ReleaseAsset> = assets.iter().filter_map(valid).filter(|a| a.name.to_ascii_lowercase().ends_with(".msi")).collect();
+                let preferred = msis.iter().find(|a| {
+                    let lower = a.name.to_ascii_lowercase();
+                    match arch {
+                        "x86_64" => lower.contains("x64") || lower.contains("x86_64") || lower.contains("amd64"),
+                        "aarch64" => lower.contains("arm64") || lower.contains("aarch64"),
+                        _ => false,
+                    }
+                });
+                preferred.or_else(|| msis.first()).cloned()
+            }
+            "macos" => {
+                let dmgs: Vec<ReleaseAsset> = assets.iter().filter_map(valid).filter(|a| a.name.to_ascii_lowercase().ends_with(".dmg")).collect();
+                let is_arm = |s: &str| s.contains("arm64") || s.contains("aarch64");
+                let is_x64 = |s: &str| s.contains("x64") || s.contains("x86_64") || s.contains("intel");
+                let preferred = dmgs.iter().find(|a| {
+                    let lower = a.name.to_ascii_lowercase();
+                    match arch {
+                        "aarch64" => is_arm(&lower),
+                        "x86_64" => is_x64(&lower),
+                        _ => false,
+                    }
+                });
+                let universal = dmgs.iter().find(|a| {
+                    let lower = a.name.to_ascii_lowercase();
+                    !is_arm(&lower) && !is_x64(&lower)
+                });
+                preferred.or(universal).or_else(|| dmgs.first()).cloned()
+            }
+            _ => None,
+        }
+    }
+
+    pub fn parse_release_json_for(body: &str, ours: &str, os: &str, arch: &str, allow_http: bool) -> Result<Option<ParsedRelease>, String> {
         let rel: GithubRelease = serde_json::from_str(body).map_err(|e| e.to_string())?;
         let version = rel.tag_name.trim().trim_start_matches(['v', 'V']).to_string();
         if version.is_empty() {
@@ -173,14 +256,16 @@ mod footer_check {
         }
         if newer(&version, ours) {
             let url = if rel.html_url.trim().is_empty() { DEFAULT_RELEASES_PAGE.to_string() } else { rel.html_url.trim().to_string() };
-            Ok(Some((version, url)))
+            let asset = pick_installer_asset(&rel.assets, os, arch, allow_http);
+            Ok(Some(ParsedRelease { version, url, asset }))
         } else {
             Ok(None)
         }
     }
 
-    fn fetch_latest() -> Result<Option<(String, String)>, String> {
+    fn fetch_latest() -> Result<Option<ParsedRelease>, String> {
         let api = std::env::var("DOSTOEVSKY_RELEASE_API").unwrap_or_else(|_| DEFAULT_RELEASES_API.to_string());
+        let allow_http = api.starts_with("http://127.0.0.1:") || api.starts_with("http://localhost:");
         let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(10))).build().into();
         let mut resp = agent
             .get(&api)
@@ -189,7 +274,91 @@ mod footer_check {
             .call()
             .map_err(|e| e.to_string())?;
         let body = resp.body_mut().read_to_string().map_err(|e| e.to_string())?;
-        parse_release_json(&body, CURRENT_VERSION)
+        parse_release_json_for(&body, CURRENT_VERSION, std::env::consts::OS, std::env::consts::ARCH, allow_http)
+    }
+
+    fn download_dir() -> PathBuf {
+        if let Ok(d) = std::env::var("DOSTOEVSKY_SUPPORT_DIR") {
+            return PathBuf::from(d).join("Updates");
+        }
+        if let Some(base) = directories::BaseDirs::new() {
+            return if cfg!(target_os = "macos") {
+                base.cache_dir().join(crate::APP_ID).join("Updates")
+            } else {
+                base.data_local_dir().join("Dostoevsky").join("Updates")
+            };
+        }
+        std::env::temp_dir().join("dostoevsky-updates")
+    }
+
+    fn download_asset(asset: &ReleaseAsset, dir: &Path) -> Result<PathBuf, String> {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        let name = safe_asset_name(&asset.name).ok_or_else(|| "invalid installer filename".to_string())?;
+        let dest = dir.join(&name);
+        let part = dir.join(format!("{name}.part"));
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(600)))
+            .timeout_connect(Some(Duration::from_secs(20)))
+            .timeout_recv_response(Some(Duration::from_secs(30)))
+            .build()
+            .into();
+        let mut resp = agent
+            .get(&asset.url)
+            .header("User-Agent", &format!("Dostoevsky/{CURRENT_VERSION}"))
+            .call()
+            .map_err(|e| e.to_string())?;
+        let mut file = std::fs::File::create(&part).map_err(|e| e.to_string())?;
+        let mut reader = resp.body_mut().with_config().limit(MAX_INSTALLER_BYTES).reader();
+        let written = match std::io::copy(&mut reader, &mut file) {
+            Ok(n) => n,
+            Err(e) => {
+                drop(file);
+                let _ = std::fs::remove_file(&part);
+                return Err(e.to_string());
+            }
+        };
+        if written == 0 {
+            drop(file);
+            let _ = std::fs::remove_file(&part);
+            return Err("empty installer download".into());
+        }
+        if let Some(expected) = asset.size.filter(|&s| s > 0) {
+            if written != expected {
+                drop(file);
+                let _ = std::fs::remove_file(&part);
+                return Err(format!("incomplete installer download: {written} of {expected} bytes"));
+            }
+        }
+        if let Err(e) = file.sync_all() {
+            drop(file);
+            let _ = std::fs::remove_file(&part);
+            return Err(e.to_string());
+        }
+        drop(file);
+        if dest.exists() {
+            let _ = std::fs::remove_file(&dest);
+        }
+        std::fs::rename(&part, &dest).map_err(|e| {
+            let _ = std::fs::remove_file(&part);
+            e.to_string()
+        })?;
+        Ok(dest)
+    }
+
+    fn launch_installer(path: &Path) -> Result<(), String> {
+        #[cfg(windows)]
+        {
+            std::process::Command::new("msiexec").arg("/i").arg(path).spawn().map(|_| ()).map_err(|e| e.to_string())
+        }
+        #[cfg(target_os = "macos")]
+        {
+            std::process::Command::new("/usr/bin/open").arg(path).spawn().map(|_| ()).map_err(|e| e.to_string())
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
+        {
+            let _ = path;
+            Err("installer launch is only supported on Windows and macOS".into())
+        }
     }
 
     fn flash_all(msg: String, cx: &mut App) {
@@ -198,16 +367,52 @@ mod footer_check {
         }
     }
 
-    /// Click handler for the bottom-left update button: opens the release page when a newer version
-    /// is already known (unless `force_recheck` is set), otherwise checks GitHub Releases.
+    /// Click handler for the bottom-left update button: downloads and launches the platform
+    /// installer (.msi on Windows, .dmg on macOS) or opens the release page when a newer version
+    /// is already known (unless `force_recheck` is set); otherwise checks GitHub Releases.
     pub fn trigger_footer_update(force_recheck: bool, cx: &mut App) {
         let state = footer_state(cx);
-        if matches!(state, FooterUpdateState::Checking) {
+        if matches!(state, FooterUpdateState::Checking | FooterUpdateState::Downloading { .. }) {
             return;
         }
         if !force_recheck {
-            if let FooterUpdateState::Available { url, .. } = state {
-                cx.open_url(&url);
+            if let FooterUpdateState::Available { version, url, asset } = state {
+                if let Some(asset) = asset {
+                    cx.set_global(FooterUpdate(FooterUpdateState::Downloading { version: version.clone() }));
+                    flash_all(tr!("Downloading Dostoevsky {version}…", version = version), cx);
+                    cx.refresh_windows();
+                    let asset_bg = asset.clone();
+                    cx.spawn(async move |cx| {
+                        let result = cx
+                            .background_executor()
+                            .spawn(async move {
+                                let dir = download_dir();
+                                let path = download_asset(&asset_bg, &dir)?;
+                                launch_installer(&path)
+                            })
+                            .await;
+                        cx.update(|cx| {
+                            cx.set_global(FooterUpdate(FooterUpdateState::Available {
+                                version: version.clone(),
+                                url: url.clone(),
+                                asset: Some(asset),
+                            }));
+                            match result {
+                                Ok(()) => {
+                                    flash_all(tr!("Installer opened for Dostoevsky {version}", version = version), cx);
+                                }
+                                Err(_) => {
+                                    flash_all(tr!("Couldn’t start the update installer — opening release page").to_string(), cx);
+                                    cx.open_url(&url);
+                                }
+                            }
+                            cx.refresh_windows();
+                        });
+                    })
+                    .detach();
+                } else {
+                    cx.open_url(&url);
+                }
                 return;
             }
         }
@@ -218,9 +423,13 @@ mod footer_check {
             let result = cx.background_executor().spawn(async move { fetch_latest() }).await;
             cx.update(|cx| {
                 match result {
-                    Ok(Some((version, url))) => {
-                        let msg = tr!("Dostoevsky {version} is available — click the update icon to download", version = version);
-                        cx.set_global(FooterUpdate(FooterUpdateState::Available { version, url }));
+                    Ok(Some(rel)) => {
+                        let msg = if rel.asset.is_some() {
+                            tr!("Dostoevsky {version} is available — click the update icon to install", version = rel.version)
+                        } else {
+                            tr!("Dostoevsky {version} is available — click the update icon to download", version = rel.version)
+                        };
+                        cx.set_global(FooterUpdate(FooterUpdateState::Available { version: rel.version, url: rel.url, asset: rel.asset }));
                         flash_all(msg, cx);
                     }
                     Ok(None) => {
@@ -240,22 +449,119 @@ mod footer_check {
 
     #[cfg(test)]
     mod tests {
-        use super::{parse_release_json, DEFAULT_RELEASES_PAGE};
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        use super::{download_asset, parse_release_json_for, safe_asset_name, ParsedRelease, ReleaseAsset, DEFAULT_RELEASES_PAGE};
 
         #[test]
         fn parses_newer_same_and_older_github_releases() {
-            let newer = r#"{"tag_name":"v1.4.0","html_url":"https://github.com/marciobbj/dostoevsky/releases/tag/v1.4.0"}"#;
+            let newer = r#"{
+                "tag_name": "v1.4.0",
+                "html_url": "https://github.com/marciobbj/dostoevsky/releases/tag/v1.4.0",
+                "assets": [
+                    {"name": "Dostoevsky-1.4.0-x64.msi", "browser_download_url": "https://github.com/marciobbj/dostoevsky/releases/download/v1.4.0/Dostoevsky-1.4.0-x64.msi", "size": 1024},
+                    {"name": "Dostoevsky-1.4.0-x64.msi.sha256", "browser_download_url": "https://github.com/marciobbj/dostoevsky/releases/download/v1.4.0/Dostoevsky-1.4.0-x64.msi.sha256", "size": 64},
+                    {"name": "Dostoevsky-1.4.0.dmg", "browser_download_url": "https://github.com/marciobbj/dostoevsky/releases/download/v1.4.0/Dostoevsky-1.4.0.dmg", "size": 2048},
+                    {"name": "Dostoevsky-1.4.0-x86_64.AppImage", "browser_download_url": "https://github.com/marciobbj/dostoevsky/releases/download/v1.4.0/Dostoevsky-1.4.0-x86_64.AppImage", "size": 4096}
+                ]
+            }"#;
             assert_eq!(
-                parse_release_json(newer, "1.3.2").unwrap(),
-                Some(("1.4.0".into(), "https://github.com/marciobbj/dostoevsky/releases/tag/v1.4.0".into()))
+                parse_release_json_for(newer, "1.3.2", "windows", "x86_64", false).unwrap(),
+                Some(ParsedRelease {
+                    version: "1.4.0".into(),
+                    url: "https://github.com/marciobbj/dostoevsky/releases/tag/v1.4.0".into(),
+                    asset: Some(ReleaseAsset {
+                        name: "Dostoevsky-1.4.0-x64.msi".into(),
+                        url: "https://github.com/marciobbj/dostoevsky/releases/download/v1.4.0/Dostoevsky-1.4.0-x64.msi".into(),
+                        size: Some(1024),
+                    }),
+                })
             );
+            assert_eq!(
+                parse_release_json_for(newer, "1.3.2", "macos", "aarch64", false).unwrap(),
+                Some(ParsedRelease {
+                    version: "1.4.0".into(),
+                    url: "https://github.com/marciobbj/dostoevsky/releases/tag/v1.4.0".into(),
+                    asset: Some(ReleaseAsset {
+                        name: "Dostoevsky-1.4.0.dmg".into(),
+                        url: "https://github.com/marciobbj/dostoevsky/releases/download/v1.4.0/Dostoevsky-1.4.0.dmg".into(),
+                        size: Some(2048),
+                    }),
+                })
+            );
+            assert_eq!(
+                parse_release_json_for(newer, "1.3.2", "linux", "x86_64", false).unwrap(),
+                Some(ParsedRelease {
+                    version: "1.4.0".into(),
+                    url: "https://github.com/marciobbj/dostoevsky/releases/tag/v1.4.0".into(),
+                    asset: None,
+                })
+            );
+
             let same = r#"{"tag_name":"v1.3.2","html_url":"https://example.com"}"#;
-            assert_eq!(parse_release_json(same, "1.3.2").unwrap(), None);
+            assert_eq!(parse_release_json_for(same, "1.3.2", "windows", "x86_64", false).unwrap(), None);
             let older = r#"{"tag_name":"v1.2.9"}"#;
-            assert_eq!(parse_release_json(older, "1.3.2").unwrap(), None);
+            assert_eq!(parse_release_json_for(older, "1.3.2", "windows", "x86_64", false).unwrap(), None);
             let no_url = r#"{"tag_name":"v2.0.0"}"#;
-            assert_eq!(parse_release_json(no_url, "1.3.2").unwrap(), Some(("2.0.0".into(), DEFAULT_RELEASES_PAGE.into())));
-            assert!(parse_release_json("not json", "1.3.2").is_err());
+            assert_eq!(
+                parse_release_json_for(no_url, "1.3.2", "windows", "x86_64", false).unwrap(),
+                Some(ParsedRelease { version: "2.0.0".into(), url: DEFAULT_RELEASES_PAGE.into(), asset: None })
+            );
+            assert!(parse_release_json_for("not json", "1.3.2", "windows", "x86_64", false).is_err());
+        }
+
+        #[test]
+        fn rejects_unsafe_asset_names_and_non_https_urls() {
+            assert_eq!(safe_asset_name("Dostoevsky-1.4.0-x64.msi"), Some("Dostoevsky-1.4.0-x64.msi".into()));
+            assert_eq!(safe_asset_name("../evil.msi"), None);
+            assert_eq!(safe_asset_name("dir/evil.msi"), None);
+            assert_eq!(safe_asset_name("dir\\evil.msi"), None);
+            assert_eq!(safe_asset_name(".hidden.msi"), None);
+            assert_eq!(safe_asset_name(""), None);
+
+            let unsafe_rel = r#"{
+                "tag_name": "v1.4.0",
+                "assets": [
+                    {"name": "../evil.msi", "browser_download_url": "https://example.com/evil.msi"},
+                    {"name": "plain.msi", "browser_download_url": "http://example.com/plain.msi"}
+                ]
+            }"#;
+            let parsed = parse_release_json_for(unsafe_rel, "1.3.2", "windows", "x86_64", false).unwrap().unwrap();
+            assert_eq!(parsed.asset, None);
+        }
+
+        #[test]
+        fn downloads_installer_atomically_over_http() {
+            let payload = b"MSI-BINARY-PAYLOAD-TEST-BYTES";
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut req = [0u8; 1024];
+                let _ = stream.read(&mut req);
+                let header = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    payload.len()
+                );
+                stream.write_all(header.as_bytes()).unwrap();
+                stream.write_all(payload).unwrap();
+            });
+
+            let dir = std::env::temp_dir().join(format!("dostoevsky-footer-dl-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let asset = ReleaseAsset {
+                name: "Dostoevsky-1.4.0-x64.msi".into(),
+                url: format!("http://{addr}/Dostoevsky-1.4.0-x64.msi"),
+                size: Some(payload.len() as u64),
+            };
+            let dest = download_asset(&asset, &dir).unwrap();
+            server.join().unwrap();
+
+            assert_eq!(dest, dir.join("Dostoevsky-1.4.0-x64.msi"));
+            assert_eq!(std::fs::read(&dest).unwrap(), payload);
+            assert!(!dir.join("Dostoevsky-1.4.0-x64.msi.part").exists());
+            let _ = std::fs::remove_dir_all(&dir);
         }
     }
 }

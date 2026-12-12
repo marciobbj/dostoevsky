@@ -1555,5 +1555,10 @@
   "Dostoevsky {version} is available — click the update icon to download": "Dostoevsky {version} disponível — clique no ícone de atualização para baixar",
   "Dostoevsky {version} is up to date": "Dostoevsky {version} está atualizado",
   "Couldn’t check for updates": "Não foi possível verificar atualizações",
-  "Small caps opening": "Abertura em versalete"
+  "Small caps opening": "Abertura em versalete",
+  "Update available: v{version} · click to install": "Atualização disponível: v{version} · clique para instalar",
+  "Dostoevsky {version} is available — click the update icon to install": "Dostoevsky {version} disponível — clique no ícone de atualização para instalar",
+  "Downloading Dostoevsky {version}…": "Baixando Dostoevsky {version}…",
+  "Installer opened for Dostoevsky {version}": "Instalador aberto para Dostoevsky {version}",
+  "Couldn’t start the update installer — opening release page": "Não foi possível iniciar o instalador — abrindo a página da versão"
 }
