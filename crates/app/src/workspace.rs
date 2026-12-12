@@ -2030,6 +2030,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &TextSmaller, _, cx| this.set_page(|p| { p.step_text_size(-1); }, cx)))
             .on_action(cx.listener(|this, _: &TextDefaultSize, _, cx| this.set_page(|p| p.font_size = Prefs::TEXT_SIZES[2], cx)))
             .on_action(cx.listener(Self::copy_final_markdown))
+            .on_action(cx.listener(Self::import_document))
             .on_action(cx.listener(Self::export))
             .on_action(cx.listener(Self::print))
             .on_action(cx.listener(Self::ai_alternatives))

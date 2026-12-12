@@ -418,7 +418,7 @@ impl ContextMenu {
                 items.push(Some(Item { label: name.into(), shortcut: None, keys: Some(kind), command: Some(Command::OpenRecent(path)), badge: None }));
             }
         }
-        items.extend([None, item(tr!("New Project…"), NewProject), item(tr!("Open Demo Project"), OpenDemoProject)]);
+        items.extend([None, item(tr!("New Project…"), NewProject), item(tr!("Import…"), ImportDocument), item(tr!("Open Demo Project"), OpenDemoProject)]);
         if enclosing {
             items.push(item(tr!("Open Enclosing Folder"), OpenEnclosingFolder));
         }

@@ -8,6 +8,7 @@ mod cuts;
 mod drag;
 mod editing;
 mod files;
+mod import;
 mod l10n;
 mod layout;
 #[cfg(not(target_os = "macos"))]
@@ -867,6 +868,7 @@ impl Ui {
                 Sheet::NewProject(_) => "new-project",
                 Sheet::ProjectType(_) => "project-type",
                 Sheet::Characters(_) => "characters",
+                Sheet::Import(_) => "import",
             })
         })
     }

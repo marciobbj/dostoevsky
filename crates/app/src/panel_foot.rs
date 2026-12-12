@@ -273,6 +273,11 @@ impl Workspace {
                     .test_support(),
             )
             .child(
+                add("import-file", tr!("+ import file…").into())
+                    .on_click(|_, w, cx| w.dispatch_action(Box::new(ImportDocument), cx))
+                    .test_support(),
+            )
+            .child(
                 add("open-demo-project", tr!("+ open demo project").into())
                     .on_click(|_, w, cx| w.dispatch_action(Box::new(OpenDemoProject), cx))
                     .test_support(),

@@ -36,6 +36,7 @@ pub enum Sheet {
     NewProject(Box<crate::project_sheets::NewProjectForm>),
     ProjectType(crate::project_sheets::FirstOpen),
     Characters(Box<crate::characters_ui::CharacterEditor>),
+    Import(Box<crate::import_ui::ImportForm>),
 }
 
 impl Sheet {
@@ -44,7 +45,7 @@ impl Sheet {
     }
 
     fn wide(&self) -> bool {
-        matches!(self, Sheet::Characters(_))
+        matches!(self, Sheet::Characters(_) | Sheet::Import(_))
     }
 
     fn full(&self) -> bool {
@@ -532,6 +533,7 @@ impl Workspace {
                 self.render_first_open(form, cx)
             }
             Sheet::Characters(_) => self.render_characters(window, cx),
+            Sheet::Import(_) => self.render_import(window, cx),
         };
         let compact = self.sheet.as_ref().is_some_and(Sheet::compact);
         let wide = self.sheet.as_ref().is_some_and(Sheet::wide);

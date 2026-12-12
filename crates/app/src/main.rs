@@ -30,6 +30,8 @@ mod format;
 mod hunspell;
 mod hyphen;
 mod ideas;
+mod import;
+mod import_ui;
 #[cfg(not(target_os = "macos"))]
 mod instance;
 mod keymap;
