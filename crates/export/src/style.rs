@@ -249,6 +249,8 @@ pub struct Options {
     pub cover: Option<(Vec<u8>, String)>,
     /// Book front-matter pages (subtitle, byline, dedication, epigraph, PDF table of contents).
     pub front: FrontMatter,
+    /// Book style: set the chapter's opening words/line in small capitals.
+    pub small_caps_opening: bool,
 }
 
 impl Options {
@@ -266,6 +268,7 @@ impl Options {
             chapter_titles: ChapterTitles::Headings,
             cover: None,
             front: FrontMatter::default(),
+            small_caps_opening: true,
         }
     }
 }

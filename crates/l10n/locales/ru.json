@@ -1650,5 +1650,6 @@
   "Update available: v{version} · click to download": "Доступно обновление: v{version} · нажмите для загрузки",
   "Dostoevsky {version} is available — click the update icon to download": "Доступна версия Dostoevsky {version} — нажмите на значок обновления для загрузки",
   "Dostoevsky {version} is up to date": "Установлена актуальная версия Dostoevsky {version}",
-  "Couldn’t check for updates": "Не удалось проверить обновления"
+  "Couldn’t check for updates": "Не удалось проверить обновления",
+  "Small caps opening": "Капитель в начале"
 }

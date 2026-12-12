@@ -24,7 +24,7 @@ pub fn write_at(book: &Book, o: &Options, modified: &str) -> Vec<u8> {
         b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles><rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/></rootfiles></container>",
     );
 
-    let mut css = html::css(&o.text, o.style, false);
+    let mut css = html::css(&o.text, o.style, false, o.small_caps_opening);
     css.push_str("section.title { text-align: center; margin-top: 30%; }\nsection.title h1 { font-size: 1.8em; font-weight: normal; }\nsection.title .author { text-align: center; text-indent: 0; font-style: italic; }\n");
     css.push_str("section.part { text-align: center; margin-top: 30%; }\nh1.part { text-transform: uppercase; letter-spacing: .3em; font-size: 1em; font-weight: normal; }\n");
     css.push_str(".cover { text-align: center; margin: 0; padding: 0; }\n.cover img { max-width: 100%; max-height: 100%; }\nnav ol { list-style: none; padding-left: 1em; }\n");

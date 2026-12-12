@@ -72,7 +72,7 @@ pub fn compose(blocks: &[Block], o: &Options) -> Vec<Para> {
     let mut out = Vec::new();
     let mut after_heading = true;
     walk(blocks, o, base, body, 0, &mut after_heading, &mut out);
-    if book {
+    if book && o.small_caps_opening {
         if let Some(p) = out.iter_mut().find(|p| p.pieces.iter().any(|(_, r)| !r.heading)) {
             small_caps_opening(p, size);
         }
@@ -263,6 +263,11 @@ mod tests {
         let page = compose(&blocks, &opts(Style::Page));
         assert_eq!(page[2].look.first_indent, 0.);
         assert!(page[2].look.after > 0., "spaced paragraphs");
+
+        let mut plain_book = opts(Style::Book);
+        plain_book.small_caps_opening = false;
+        let no_caps = compose(&blocks, &plain_book);
+        assert_eq!(no_caps[1].pieces[0].0, "First para.", "small caps can be turned off");
     }
 
     #[test]

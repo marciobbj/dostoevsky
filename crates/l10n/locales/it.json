@@ -1554,5 +1554,6 @@
   "Update available: v{version} · click to download": "Aggiornamento disponibile: v{version} · clicca per scaricare",
   "Dostoevsky {version} is available — click the update icon to download": "Dostoevsky {version} è disponibile — clicca l’icona di aggiornamento per scaricare",
   "Dostoevsky {version} is up to date": "Dostoevsky {version} è aggiornato",
-  "Couldn’t check for updates": "Impossibile controllare gli aggiornamenti"
+  "Couldn’t check for updates": "Impossibile controllare gli aggiornamenti",
+  "Small caps opening": "Apertura in maiuscoletto"
 }

@@ -171,6 +171,7 @@ struct Memory {
     whole_book: bool,
     title_page: Option<bool>,
     page_numbers: Option<bool>,
+    small_caps_opening: Option<bool>,
     comments: bool,
     my_comments: bool,
     contents: Option<bool>,
@@ -268,6 +269,7 @@ pub struct ExportForm {
     pub paper: Paper,
     pub title_page: bool,
     pub page_numbers: bool,
+    pub small_caps_opening: bool,
     pub comments: bool,
     pub my_comments: bool,
     pub contents: bool,
@@ -338,6 +340,7 @@ impl ExportForm {
         self.setup.paper = self.paper.key().into();
         self.setup.whole_book = self.whole_book;
         self.setup.page_numbers = self.page_numbers;
+        self.setup.small_caps_opening = self.small_caps_opening;
         self.setup.file_titles = self.file_titles;
         self.setup.title_page = self.title_page;
         self.front = self.setup.to_front_matter();
@@ -554,6 +557,7 @@ impl Workspace {
             };
         let title_page = memory.title_page.unwrap_or(if has_pages_file { setup.title_page } else { style == Style::Manuscript });
         let page_numbers = memory.page_numbers.unwrap_or(if has_pages_file { setup.page_numbers } else { true });
+        let small_caps_opening = memory.small_caps_opening.unwrap_or(if has_pages_file { setup.small_caps_opening } else { true });
         let file_titles = if !first { memory.file_titles } else if has_pages_file { setup.file_titles } else { false };
 
         setup.style = style.key().into();
@@ -561,6 +565,7 @@ impl Workspace {
         setup.whole_book = whole_book;
         setup.title_page = title_page;
         setup.page_numbers = page_numbers;
+        setup.small_caps_opening = small_caps_opening;
         setup.file_titles = file_titles;
         setup.title = title.clone();
         setup.author = author.clone();
@@ -622,6 +627,7 @@ impl Workspace {
             paper,
             title_page,
             page_numbers,
+            small_caps_opening,
             comments: memory.comments,
             my_comments: memory.my_comments,
             contents: memory.contents.unwrap_or(true),
@@ -778,6 +784,7 @@ impl Workspace {
         let mut o = Options::new(f.style, f.text.clone(), f.paper);
         o.title_page = f.title_page;
         o.page_numbers = f.page_numbers;
+        o.small_caps_opening = f.small_caps_opening;
         o.comments = f.comments && f.format == Format::Word;
         o.my_comments = f.my_comments && f.format == Format::Word;
         o.comment_author = user_name();
@@ -1043,6 +1050,7 @@ impl Workspace {
         m.whole_book = f.whole_book;
         m.title_page = Some(f.title_page);
         m.page_numbers = Some(f.page_numbers);
+        m.small_caps_opening = Some(f.small_caps_opening);
         m.comments = f.comments;
         m.my_comments = f.my_comments;
         m.contents = Some(f.contents);
@@ -1586,7 +1594,29 @@ impl Workspace {
                                             }))
                                             .test_support(),
                                     ),
-                            ),
+                            )
+                            .when(style == Style::Book, |d| {
+                                d.child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .justify_between()
+                                        .child(div().text_size(px(12.)).text_color(c(theme::text_2())).child(tr!("Small caps opening")))
+                                        .child(
+                                            mini_toggle("pages-small-caps-toggle", setup.small_caps_opening, tr!("Small caps opening"))
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.change_export(
+                                                        |f, _| {
+                                                            f.small_caps_opening = !f.small_caps_opening;
+                                                            f.pages_dirty = true;
+                                                        },
+                                                        cx,
+                                                    );
+                                                }))
+                                                .test_support(),
+                                        ),
+                                )
+                            }),
                     ),
             )
             // Page Types & Order header
@@ -1846,6 +1876,12 @@ impl Workspace {
             ));
             rows.push(toggle_row("export-page-numbers", tr!("Page numbers"), f.page_numbers, |f, v| {
                 f.page_numbers = v;
+                f.pages_dirty = true;
+            }));
+        }
+        if f.style == Style::Book && matches!(fmt, Format::Pdf | Format::Epub | Format::Html) {
+            rows.push(toggle_row("export-small-caps", tr!("Small caps opening"), f.small_caps_opening, |f, v| {
+                f.small_caps_opening = v;
                 f.pages_dirty = true;
             }));
         }

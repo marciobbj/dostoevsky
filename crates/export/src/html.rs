@@ -27,7 +27,7 @@ pub fn page(book: &Book, o: &Options) -> String {
         out.push_str(&format!("<meta name=\"author\" content=\"{}\"/>\n", esc(book.author.trim())));
     }
     out.push_str("<style>\n");
-    out.push_str(&css(&o.text, o.style, true));
+    out.push_str(&css(&o.text, o.style, true, o.small_caps_opening));
     out.push_str("</style>\n</head>\n<body>\n<main>\n");
     if o.title_page && !book.title.trim().is_empty() {
         out.push_str(&format!("<header class=\"title\"><h1>{}</h1>", esc(book.title.trim())));
@@ -60,7 +60,7 @@ pub fn font_stack(font: &str) -> String {
 
 /// `screen`: the font and a centred column for a browser; an ePub leaves the font, its size and
 /// the page to the reader.
-pub fn css(t: &Text, style: Style, screen: bool) -> String {
+pub fn css(t: &Text, style: Style, screen: bool, small_caps: bool) -> String {
     let mut s = String::new();
     if screen {
         s.push_str(&format!(
@@ -92,7 +92,10 @@ pub fn css(t: &Text, style: Style, screen: bool) -> String {
     s.push_str(".title { text-align: center; margin: 4em 0 5em; }\n.title h1 { font-size: 2.2em; margin: 0 0 .5em; }\n.title .author { text-align: center; font-style: italic; }\n");
     s.push_str("h1.part { text-align: center; font-size: 1em; letter-spacing: .3em; text-transform: uppercase; font-weight: normal; margin: 3em 0 .5em; }\n");
     if style == Style::Book {
-        s.push_str("section > h1, section > h2 { text-align: center; font-weight: normal; font-style: italic; }\n.first::first-line { font-variant: small-caps; letter-spacing: .03em; }\n");
+        s.push_str("section > h1, section > h2 { text-align: center; font-weight: normal; font-style: italic; }\n");
+        if small_caps {
+            s.push_str(".first::first-line { font-variant: small-caps; letter-spacing: .03em; }\n");
+        }
     }
     s
 }
