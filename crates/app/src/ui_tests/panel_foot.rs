@@ -273,3 +273,26 @@ fn export_button_in_a_single_file() {
     assert_eq!(ui.sheet(), Some("export"));
 }
 
+#[test]
+fn update_button_shows_dot_and_opens_release_when_available() {
+    let mut ui = Ui::open("Draft.\n");
+    ui.click_id("panel");
+    assert!(ui.has_element("foot-update"), "update button in bottom-left panel footer");
+    assert!(!ui.has_element("foot-update-dot"), "no dot while idle");
+
+    let url = "https://github.com/marciobbj/dostoevsky/releases/tag/v9.9.9".to_string();
+    ui.with_app({
+        let url = url.clone();
+        move |cx| {
+            crate::updates::set_footer_state_for_test(
+                cx,
+                crate::updates::FooterUpdateState::Available { version: "9.9.9".into(), url },
+            );
+        }
+    });
+    ui.draw();
+    assert!(ui.has_element("foot-update-dot"), "accent dot highlights an available release");
+    ui.click_id("foot-update");
+    assert_eq!(ui.app.opened_url().as_deref(), Some(url.as_str()));
+}
+

@@ -1643,5 +1643,12 @@
     "Импортирована {n} глава",
     "Импортированы {n} главы",
     "Импортировано {n} глав"
-  ]
+  ],
+  "Check for updates": "Проверить обновления",
+  "Check for updates · v{version}": "Проверить обновления · v{version}",
+  "Up to date · v{version}": "Актуальная версия · v{version}",
+  "Update available: v{version} · click to download": "Доступно обновление: v{version} · нажмите для загрузки",
+  "Dostoevsky {version} is available — click the update icon to download": "Доступна версия Dostoevsky {version} — нажмите на значок обновления для загрузки",
+  "Dostoevsky {version} is up to date": "Установлена актуальная версия Dostoevsky {version}",
+  "Couldn’t check for updates": "Не удалось проверить обновления"
 }

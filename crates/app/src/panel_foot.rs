@@ -79,7 +79,7 @@ fn foot_button(id: &'static str, icon: &'static str, label: &'static str, enable
         .flex_none()
         .items_center()
         .justify_center()
-        .w(px(32.))
+        .w(px(30.))
         .h(px(28.))
         .rounded(px(5.))
         .child(
@@ -139,6 +139,23 @@ impl Workspace {
             .tooltip(workspace::tip(tr!("Settings…"), Box::new(ShowPreferences)))
             .on_click(cx.listener(|this, _, w, cx| this.show_preferences(&ShowPreferences, w, cx)))
             .test_support();
+        let update_state = crate::updates::footer_state(cx);
+        let update_available = matches!(update_state, crate::updates::FooterUpdateState::Available { .. });
+        let update_checking = matches!(update_state, crate::updates::FooterUpdateState::Checking);
+        let update_tip = match &update_state {
+            crate::updates::FooterUpdateState::Checking => tr!("Checking for updates…").to_string(),
+            crate::updates::FooterUpdateState::Available { version, .. } => tr!("Update available: v{version} · click to download", version = version),
+            crate::updates::FooterUpdateState::UpToDate => tr!("Up to date · v{version}", version = env!("CARGO_PKG_VERSION")),
+            _ => tr!("Check for updates · v{version}", version = env!("CARGO_PKG_VERSION")),
+        };
+        let update_btn = foot_button("foot-update", "chrome/update.svg", tr!("Check for updates"), !update_checking)
+            .when(update_checking, |d| d.opacity(0.5))
+            .when(update_available, |d| {
+                d.child(div().id("foot-update-dot").absolute().right(px(4.)).top(px(4.)).size(px(6.)).rounded_full().bg(c(theme::accent())).test_support())
+            })
+            .tooltip(move |_, cx| cx.new(|_| Tip::new(update_tip.clone(), None)).into())
+            .on_click(|e: &ClickEvent, _, cx| crate::updates::trigger_footer_update(e.modifiers().alt, cx))
+            .test_support();
         div()
             .id("panel-foot")
             .absolute()
@@ -149,7 +166,7 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(2.))
-            .px(px(14.))
+            .px(px(12.))
             .pb(px(3.))
             .border_t_1()
             .border_color(c(theme::line()))
@@ -160,6 +177,7 @@ impl Workspace {
             .child(characters)
             .child(div().flex_1())
             .child(settings)
+            .child(update_btn)
             .test_support()
             .into_any_element()
     }

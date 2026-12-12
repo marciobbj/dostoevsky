@@ -114,6 +114,152 @@ pub fn take_reopen() -> Vec<PathBuf> {
 #[cfg(feature = "updates")]
 pub use check::*;
 
+pub use footer_check::{footer_state, trigger_footer_update, FooterUpdateState};
+#[cfg(test)]
+pub use footer_check::set_footer_state_for_test;
+
+/// Lightweight GitHub Releases update checker backing the bottom-left footer button in every build.
+mod footer_check {
+    use std::time::Duration;
+
+    use gpui_kit::{App, Global};
+    use l10n::tr;
+    use serde::Deserialize;
+
+    use super::newer;
+
+    const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+    const DEFAULT_RELEASES_API: &str = "https://api.github.com/repos/marciobbj/dostoevsky/releases/latest";
+    const DEFAULT_RELEASES_PAGE: &str = "https://github.com/marciobbj/dostoevsky/releases";
+
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    pub enum FooterUpdateState {
+        #[default]
+        Idle,
+        Checking,
+        UpToDate,
+        Available { version: String, url: String },
+        Failed,
+    }
+
+    #[derive(Default)]
+    struct FooterUpdate(FooterUpdateState);
+
+    impl Global for FooterUpdate {}
+
+    #[derive(Deserialize)]
+    struct GithubRelease {
+        #[serde(default)]
+        tag_name: String,
+        #[serde(default)]
+        html_url: String,
+    }
+
+    pub fn footer_state(cx: &App) -> FooterUpdateState {
+        cx.try_global::<FooterUpdate>().map(|g| g.0.clone()).unwrap_or_default()
+    }
+
+    #[cfg(test)]
+    pub fn set_footer_state_for_test(cx: &mut App, state: FooterUpdateState) {
+        cx.set_global(FooterUpdate(state));
+        cx.refresh_windows();
+    }
+
+    pub fn parse_release_json(body: &str, ours: &str) -> Result<Option<(String, String)>, String> {
+        let rel: GithubRelease = serde_json::from_str(body).map_err(|e| e.to_string())?;
+        let version = rel.tag_name.trim().trim_start_matches(['v', 'V']).to_string();
+        if version.is_empty() {
+            return Err("empty release tag".into());
+        }
+        if newer(&version, ours) {
+            let url = if rel.html_url.trim().is_empty() { DEFAULT_RELEASES_PAGE.to_string() } else { rel.html_url.trim().to_string() };
+            Ok(Some((version, url)))
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn fetch_latest() -> Result<Option<(String, String)>, String> {
+        let api = std::env::var("DOSTOEVSKY_RELEASE_API").unwrap_or_else(|_| DEFAULT_RELEASES_API.to_string());
+        let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(10))).build().into();
+        let mut resp = agent
+            .get(&api)
+            .header("User-Agent", &format!("Dostoevsky/{CURRENT_VERSION}"))
+            .header("Accept", "application/vnd.github+json")
+            .call()
+            .map_err(|e| e.to_string())?;
+        let body = resp.body_mut().read_to_string().map_err(|e| e.to_string())?;
+        parse_release_json(&body, CURRENT_VERSION)
+    }
+
+    fn flash_all(msg: String, cx: &mut App) {
+        for (_, ws) in crate::workspaces(cx) {
+            ws.update(cx, |ws, cx| ws.flash_status(msg.clone(), cx));
+        }
+    }
+
+    /// Click handler for the bottom-left update button: opens the release page when a newer version
+    /// is already known (unless `force_recheck` is set), otherwise checks GitHub Releases.
+    pub fn trigger_footer_update(force_recheck: bool, cx: &mut App) {
+        let state = footer_state(cx);
+        if matches!(state, FooterUpdateState::Checking) {
+            return;
+        }
+        if !force_recheck {
+            if let FooterUpdateState::Available { url, .. } = state {
+                cx.open_url(&url);
+                return;
+            }
+        }
+        cx.set_global(FooterUpdate(FooterUpdateState::Checking));
+        flash_all(tr!("Checking for updates…").to_string(), cx);
+        cx.refresh_windows();
+        cx.spawn(async move |cx| {
+            let result = cx.background_executor().spawn(async move { fetch_latest() }).await;
+            cx.update(|cx| {
+                match result {
+                    Ok(Some((version, url))) => {
+                        let msg = tr!("Dostoevsky {version} is available — click the update icon to download", version = version);
+                        cx.set_global(FooterUpdate(FooterUpdateState::Available { version, url }));
+                        flash_all(msg, cx);
+                    }
+                    Ok(None) => {
+                        cx.set_global(FooterUpdate(FooterUpdateState::UpToDate));
+                        flash_all(tr!("Dostoevsky {version} is up to date", version = CURRENT_VERSION), cx);
+                    }
+                    Err(_) => {
+                        cx.set_global(FooterUpdate(FooterUpdateState::Failed));
+                        flash_all(tr!("Couldn’t check for updates").to_string(), cx);
+                    }
+                }
+                cx.refresh_windows();
+            });
+        })
+        .detach();
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::{parse_release_json, DEFAULT_RELEASES_PAGE};
+
+        #[test]
+        fn parses_newer_same_and_older_github_releases() {
+            let newer = r#"{"tag_name":"v1.4.0","html_url":"https://github.com/marciobbj/dostoevsky/releases/tag/v1.4.0"}"#;
+            assert_eq!(
+                parse_release_json(newer, "1.3.2").unwrap(),
+                Some(("1.4.0".into(), "https://github.com/marciobbj/dostoevsky/releases/tag/v1.4.0".into()))
+            );
+            let same = r#"{"tag_name":"v1.3.2","html_url":"https://example.com"}"#;
+            assert_eq!(parse_release_json(same, "1.3.2").unwrap(), None);
+            let older = r#"{"tag_name":"v1.2.9"}"#;
+            assert_eq!(parse_release_json(older, "1.3.2").unwrap(), None);
+            let no_url = r#"{"tag_name":"v2.0.0"}"#;
+            assert_eq!(parse_release_json(no_url, "1.3.2").unwrap(), Some(("2.0.0".into(), DEFAULT_RELEASES_PAGE.into())));
+            assert!(parse_release_json("not json", "1.3.2").is_err());
+        }
+    }
+}
+
 #[cfg(feature = "updates")]
 mod check {
     use std::path::{Path, PathBuf};

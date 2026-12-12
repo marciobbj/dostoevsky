@@ -35,6 +35,8 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 image = { version = "0.25", default-features = false }
 # Automatic updates in the .dmg and .msi builds (updates.rs, crates/update).
 update = { path = "../update", optional = true }
+# Footer release check (updates.rs); the same ureq crates/ai already uses.
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

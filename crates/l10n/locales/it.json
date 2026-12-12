@@ -1547,5 +1547,12 @@
   "Imported {n} chapter": [
     "{n} capitolo importato",
     "{n} capitoli importati"
-  ]
+  ],
+  "Check for updates": "Controlla aggiornamenti",
+  "Check for updates · v{version}": "Controlla aggiornamenti · v{version}",
+  "Up to date · v{version}": "Aggiornato · v{version}",
+  "Update available: v{version} · click to download": "Aggiornamento disponibile: v{version} · clicca per scaricare",
+  "Dostoevsky {version} is available — click the update icon to download": "Dostoevsky {version} è disponibile — clicca l’icona di aggiornamento per scaricare",
+  "Dostoevsky {version} is up to date": "Dostoevsky {version} è aggiornato",
+  "Couldn’t check for updates": "Impossibile controllare gli aggiornamenti"
 }
