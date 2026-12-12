@@ -141,6 +141,26 @@ fn win_3_reading_ease() {
     let cols = ui.read(|ws, cx| ws.count_columns(cx));
     assert_eq!(cols[0].reading.map(|r| r.0), Some(prose::Lang::Ru), "read as Russian");
     assert!(cols[0].ease().is_some());
+
+    // Long multi-word band labels (such as pt-BR "razoavelmente difícil") never overlap across columns.
+    let dir = TempDir::new("reading-ease-pt");
+    let pt_prose = "Quando a consciência extraordinária atravessa as dimensões espirituais da transformação planetária, as interpretações filosóficas e transcendentais exigem perseverança constante dos investigadores contemporâneos. ".repeat(8);
+    dir.file("01-um.md", &pt_prose);
+    dir.file("02-dois.md", &pt_prose);
+    let mut ui = Ui::open_folder(&dir.0);
+    l10n::set_for_thread(Some(l10n::Lang::PtBr));
+    ui.click_id("counter");
+    let card = ui.element("count").bounds();
+    let label = ui.element("reading-ease-label").bounds();
+    let col0 = ui.element(("reading-ease-col", 0usize)).bounds();
+    let col1 = ui.element(("reading-ease-col", 1usize)).bounds();
+    let band0 = ui.element(("reading-ease-band", 0usize)).bounds();
+    let band1 = ui.element(("reading-ease-band", 1usize)).bounds();
+    l10n::set_for_thread(None);
+    assert!(label.bottom() <= col0.top(), "label {label:?} overlaps col0 {col0:?}");
+    assert!(col0.right() <= col1.left(), "col0 {col0:?} overlaps col1 {col1:?}");
+    assert!(band0.right() <= col0.right() && band1.right() <= col1.right(), "bands stay inside cards");
+    assert!(col1.right() <= card.right(), "col1 {col1:?} overflows card {card:?}");
 }
 
 #[test]
