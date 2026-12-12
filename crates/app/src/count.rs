@@ -108,27 +108,160 @@ impl Workspace {
         let w = f32::from(window.viewport_size().width);
         let right = w - crate::workspace::count_right(w, crate::workspace::HeaderEdges::of(window));
 
-        let col_gap = 12.0f32;
+        let col_gap = 14.0f32;
         let col_w_px: f32 = cols
             .iter()
-            .filter_map(|k| k.ease().map(band_label))
-            .flat_map(|s| s.split_whitespace())
-            .map(|word| word.chars().count() as f32 * 6.8 + 8.)
-            .chain(cols.iter().map(|k| k.label.chars().count() as f32 * 6.8 + 8.))
-            .fold(78.0f32, f32::max);
+            .map(|k| k.label.chars().count() as f32 * 6.8 + 10.)
+            .fold(82.0f32, f32::max);
         let col_w = px(col_w_px);
-        let cell = |text: String, dim: bool| {
-            div().w(col_w).flex_none().text_right().whitespace_nowrap().text_color(if dim { c(theme::muted()) } else { c(theme::text()) }).child(text)
+        let cell = |text: String, dim: bool, primary: bool| {
+            div()
+                .w(col_w)
+                .flex_none()
+                .text_right()
+                .whitespace_nowrap()
+                .text_color(if dim { c(theme::muted()) } else { c(theme::text()) })
+                .when(primary, |d| d.font_weight(FontWeight::MEDIUM))
+                .child(text)
         };
-        let row = |label: &'static str, values: Vec<(String, bool)>| {
+        let row = |label: &'static str, values: Vec<(String, bool)>, primary: bool| {
             div()
                 .flex()
                 .items_center()
                 .gap(px(col_gap))
-                .py(px(3.))
+                .py(px(3.5))
                 .child(div().flex_1().min_w_0().whitespace_nowrap().text_color(c(theme::text_2())).child(label))
-                .children(values.into_iter().map(|(v, dim)| cell(v, dim)))
+                .children(values.into_iter().map(|(v, dim)| cell(v, dim, primary)))
         };
+
+        let any_ease = cols.iter().any(|k| k.ease().is_some());
+        let reading_ease = if !any_ease {
+            div()
+                .id("reading-ease")
+                .flex()
+                .items_center()
+                .gap(px(col_gap))
+                .mt(px(4.))
+                .pt(px(6.))
+                .border_t_1()
+                .border_color(ca(theme::menu_sep(), 0.7))
+                .child(div().id("reading-ease-label").flex_1().min_w_0().whitespace_nowrap().text_color(c(theme::text_2())).child(tr!("reading ease")).test_support())
+                .children(cols.iter().map(|_| cell("—".into(), true, false)))
+                .tooltip(|_, cx| cx.new(|_| crate::workspace::Tip::new(tr!("higher is easier · 0–100"), None)).into())
+                .test_support()
+        } else {
+            div()
+                .id("reading-ease")
+                .mt(px(6.))
+                .pt(px(9.))
+                .border_t_1()
+                .border_color(ca(theme::menu_sep(), 0.7))
+                .flex()
+                .flex_col()
+                .gap(px(7.))
+                .child(
+                    div()
+                        .flex()
+                        .items_baseline()
+                        .justify_between()
+                        .gap(px(8.))
+                        .child(div().id("reading-ease-label").text_size(px(11.5)).whitespace_nowrap().text_color(c(theme::text_2())).child(tr!("reading ease")).test_support())
+                        .child(div().text_size(px(10.)).whitespace_nowrap().text_color(c(theme::faint())).child("0–100")),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .children(cols.iter().enumerate().map(|(i, k)| {
+                            let card = div()
+                                .id(("reading-ease-col", i))
+                                .flex_1()
+                                .min_w_0()
+                                .px(px(10.))
+                                .py(px(7.))
+                                .rounded(px(7.))
+                                .bg(ca(theme::bg(), 0.65))
+                                .border_1()
+                                .border_color(ca(theme::menu_sep(), 0.85))
+                                .flex()
+                                .flex_col()
+                                .gap(px(5.));
+                            match k.ease() {
+                                Some(e) => {
+                                    let frac = (f32::from(e) / 100.).clamp(0., 1.);
+                                    let bar = div()
+                                        .relative()
+                                        .w_full()
+                                        .h(px(3.))
+                                        .rounded_full()
+                                        .bg(ca(theme::line(), 0.9))
+                                        .overflow_hidden()
+                                        .child(div().absolute().left_0().top_0().h_full().w(relative(frac)).rounded_full().bg(c(theme::accent())));
+                                    if heads {
+                                        card.child(
+                                            div()
+                                                .flex()
+                                                .items_baseline()
+                                                .justify_between()
+                                                .gap(px(6.))
+                                                .child(div().text_size(px(10.5)).whitespace_nowrap().text_color(c(theme::faint())).child(k.label))
+                                                .child(div().text_size(px(14.)).font_weight(FontWeight::MEDIUM).text_color(c(theme::text())).child(e.to_string())),
+                                        )
+                                        .child(bar)
+                                        .child(
+                                            div()
+                                                .id(("reading-ease-band", i))
+                                                .text_size(px(10.5))
+                                                .line_height(px(14.))
+                                                .text_color(c(theme::muted()))
+                                                .child(band_label(e))
+                                                .test_support(),
+                                        )
+                                        .test_support()
+                                        .into_any_element()
+                                    } else {
+                                        card.child(
+                                            div()
+                                                .flex()
+                                                .items_baseline()
+                                                .justify_between()
+                                                .gap(px(8.))
+                                                .child(div().text_size(px(15.)).font_weight(FontWeight::MEDIUM).text_color(c(theme::text())).child(e.to_string()))
+                                                .child(
+                                                    div()
+                                                        .id(("reading-ease-band", i))
+                                                        .text_size(px(11.5))
+                                                        .whitespace_nowrap()
+                                                        .text_color(c(theme::muted()))
+                                                        .child(band_label(e))
+                                                        .test_support(),
+                                                ),
+                                        )
+                                        .child(bar)
+                                        .test_support()
+                                        .into_any_element()
+                                    }
+                                }
+                                None => card
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_baseline()
+                                            .justify_between()
+                                            .gap(px(6.))
+                                            .when(heads, |d| d.child(div().text_size(px(10.5)).whitespace_nowrap().text_color(c(theme::faint())).child(k.label)))
+                                            .child(div().text_size(px(13.)).text_color(c(theme::faint())).child("—")),
+                                    )
+                                    .child(div().w_full().h(px(3.)).rounded_full().bg(ca(theme::line(), 0.45)))
+                                    .test_support()
+                                    .into_any_element(),
+                            }
+                        })),
+                )
+                .tooltip(|_, cx| cx.new(|_| crate::workspace::Tip::new(tr!("higher is easier · 0–100"), None)).into())
+                .test_support()
+        };
+
         let table = div()
             .flex()
             .flex_col()
@@ -137,60 +270,34 @@ impl Workspace {
                     div()
                         .flex()
                         .gap(px(col_gap))
-                        .pb(px(4.))
+                        .pb(px(5.))
+                        .mb(px(3.))
+                        .border_b_1()
+                        .border_color(ca(theme::menu_sep(), 0.7))
                         .text_size(px(10.5))
                         .text_color(c(theme::faint()))
                         .child(div().flex_1())
                         .children(cols.iter().map(|col| div().w(col_w).flex_none().text_right().whitespace_nowrap().child(col.label))),
                 )
             })
-            .child(row(tr!("words"), cols.iter().map(|k| (thousands(k.words), false)).collect()))
-            .child(row(tr!("characters"), cols.iter().map(|k| (thousands(k.chars), false)).collect()))
-            .child(row(tr!("paragraphs"), cols.iter().map(|k| (thousands(k.paragraphs), false)).collect()))
-            .child(row(tr!("reading time"), cols.iter().map(|k| (reading_time(k.words), false)).collect()))
-            .child(
-                div()
-                    .id("reading-ease")
-                    .flex()
-                    .items_start()
-                    .gap(px(col_gap))
-                    .py(px(3.))
-                    .child(div().id("reading-ease-label").flex_1().min_w_0().whitespace_nowrap().text_color(c(theme::text_2())).child(tr!("reading ease")).test_support())
-                    .children(cols.iter().enumerate().map(|(i, k)| match k.ease() {
-                        None => cell("—".into(), true).into_any_element(),
-                        Some(e) => div()
-                            .id(("reading-ease-col", i))
-                            .w(col_w)
-                            .flex_none()
-                            .flex()
-                            .flex_col()
-                            .items_end()
-                            .child(div().text_color(c(theme::text())).child(e.to_string()))
-                            .child(
-                                div()
-                                    .id(("reading-ease-band", i))
-                                    .w_full()
-                                    .text_right()
-                                    .text_size(px(10.5))
-                                    .line_height(px(14.))
-                                    .text_color(c(theme::muted()))
-                                    .child(band_label(e))
-                                    .test_support(),
-                            )
-                            .test_support()
-                            .into_any_element(),
-                    }))
-                    .tooltip(|_, cx| cx.new(|_| crate::workspace::Tip::new(tr!("higher is easier · 0–100"), None)).into())
-                    .test_support(),
-            );
+            .child(row(tr!("words"), cols.iter().map(|k| (thousands(k.words), false)).collect(), true))
+            .child(row(tr!("characters"), cols.iter().map(|k| (thousands(k.chars), false)).collect(), false))
+            .child(row(tr!("paragraphs"), cols.iter().map(|k| (thousands(k.paragraphs), false)).collect(), false))
+            .child(row(tr!("reading time"), cols.iter().map(|k| (reading_time(k.words), false)).collect(), false))
+            .child(reading_ease);
 
+        let min_width = match cols.len() {
+            0 | 1 => 320.,
+            2 => 388.,
+            _ => 486.,
+        };
         let panel = div()
             .id("count")
             .occlude()
-            .min_w(px(if heads { 196. + (col_w_px + col_gap) * cols.len() as f32 } else { 310. }))
-            .p(px(14.))
-            .pt(px(10.))
-            .rounded(px(8.))
+            .min_w(px(min_width))
+            .p(px(16.))
+            .pt(px(12.))
+            .rounded(px(10.))
             .bg(c(theme::bg_raised()))
             .border_1()
             .border_color(c(theme::menu_border()))
@@ -208,35 +315,36 @@ impl Workspace {
                     .flex()
                     .justify_between()
                     .items_baseline()
-                    .gap(px(12.))
-                    .mb(px(6.))
-                    .child(div().font_family(theme::hand()).text_size(theme::hand_px(20.)).whitespace_nowrap().text_color(c(theme::accent())).child(tr!("Statistics")))
+                    .gap(px(14.))
+                    .mb(px(8.))
+                    .child(div().font_family(theme::hand()).text_size(theme::hand_px(21.)).whitespace_nowrap().text_color(c(theme::accent())).child(tr!("Statistics")))
                     .when(in_project, |d| d.child(div().text_size(px(10.5)).whitespace_nowrap().text_color(c(theme::faint())).child(tr!("notes not counted")))),
             )
             .child(table)
-            .child(div().h(px(1.)).my(px(9.)).bg(c(theme::menu_sep())))
+            .child(div().h(px(1.)).my(px(10.)).bg(c(theme::menu_sep())))
             .child(
                 div()
                     .flex()
                     .justify_between()
                     .items_center()
                     .gap(px(12.))
-                    .py(px(3.))
-                    .child(div().whitespace_nowrap().text_color(c(theme::text_2())).child(tr!("header shows")))
+                    .py(px(2.))
+                    .child(div().text_size(px(11.5)).whitespace_nowrap().text_color(c(theme::muted())).child(tr!("header shows")))
                     .child(
                         div()
                             .id("counter-shows")
                             .flex_none()
-                            .px(px(8.))
-                            .py(px(1.))
-                            .rounded(px(5.))
+                            .px(px(9.))
+                            .py(px(2.))
+                            .rounded(px(6.))
+                            .bg(ca(theme::bg(), 0.65))
                             .border_1()
                             .border_color(c(theme::menu_border()))
                             .text_size(px(11.5))
                             .whitespace_nowrap()
                             .text_color(c(theme::text()))
                             .cursor_pointer()
-                            .hover(|d| d.border_color(c(theme::accent())))
+                            .hover(|d| d.border_color(c(theme::accent())).bg(ca(theme::accent(), 0.08)))
                             .on_click(move |_, _, cx| crate::sheets::set_prefs(cx, |p| p.counter_shows = shows.next()))
                             .child(shows.label())
                             .test_support(),

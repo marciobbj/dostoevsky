@@ -152,11 +152,14 @@ fn win_3_reading_ease() {
     ui.click_id("counter");
     let card = ui.element("count").bounds();
     let label = ui.element("reading-ease-label").bounds();
-    let col0 = ui.element(("reading-ease-band", 0usize)).bounds();
-    let col1 = ui.element(("reading-ease-band", 1usize)).bounds();
+    let col0 = ui.element(("reading-ease-col", 0usize)).bounds();
+    let col1 = ui.element(("reading-ease-col", 1usize)).bounds();
+    let band0 = ui.element(("reading-ease-band", 0usize)).bounds();
+    let band1 = ui.element(("reading-ease-band", 1usize)).bounds();
     l10n::set_for_thread(None);
-    assert!(label.right() <= col0.left(), "label {label:?} overlaps col0 {col0:?}");
+    assert!(label.bottom() <= col0.top(), "label {label:?} overlaps col0 {col0:?}");
     assert!(col0.right() <= col1.left(), "col0 {col0:?} overlaps col1 {col1:?}");
+    assert!(band0.right() <= col0.right() && band1.right() <= col1.right(), "bands stay inside cards");
     assert!(col1.right() <= card.right(), "col1 {col1:?} overflows card {card:?}");
 }
 
