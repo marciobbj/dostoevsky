@@ -108,7 +108,15 @@ impl Workspace {
         let w = f32::from(window.viewport_size().width);
         let right = w - crate::workspace::count_right(w, crate::workspace::HeaderEdges::of(window));
 
-        let col_w = px(74.);
+        let col_gap = 12.0f32;
+        let col_w_px: f32 = cols
+            .iter()
+            .filter_map(|k| k.ease().map(band_label))
+            .flat_map(|s| s.split_whitespace())
+            .map(|word| word.chars().count() as f32 * 6.8 + 8.)
+            .chain(cols.iter().map(|k| k.label.chars().count() as f32 * 6.8 + 8.))
+            .fold(78.0f32, f32::max);
+        let col_w = px(col_w_px);
         let cell = |text: String, dim: bool| {
             div().w(col_w).flex_none().text_right().whitespace_nowrap().text_color(if dim { c(theme::muted()) } else { c(theme::text()) }).child(text)
         };
@@ -116,7 +124,7 @@ impl Workspace {
             div()
                 .flex()
                 .items_center()
-                .gap(px(8.))
+                .gap(px(col_gap))
                 .py(px(3.))
                 .child(div().flex_1().min_w_0().whitespace_nowrap().text_color(c(theme::text_2())).child(label))
                 .children(values.into_iter().map(|(v, dim)| cell(v, dim)))
@@ -128,7 +136,7 @@ impl Workspace {
                 d.child(
                     div()
                         .flex()
-                        .gap(px(8.))
+                        .gap(px(col_gap))
                         .pb(px(4.))
                         .text_size(px(10.5))
                         .text_color(c(theme::faint()))
@@ -145,19 +153,31 @@ impl Workspace {
                     .id("reading-ease")
                     .flex()
                     .items_start()
-                    .gap(px(8.))
+                    .gap(px(col_gap))
                     .py(px(3.))
-                    .child(div().flex_1().min_w_0().whitespace_nowrap().text_color(c(theme::text_2())).child(tr!("reading ease")))
-                    .children(cols.iter().map(|k| match k.ease() {
+                    .child(div().id("reading-ease-label").flex_1().min_w_0().whitespace_nowrap().text_color(c(theme::text_2())).child(tr!("reading ease")).test_support())
+                    .children(cols.iter().enumerate().map(|(i, k)| match k.ease() {
                         None => cell("—".into(), true).into_any_element(),
                         Some(e) => div()
+                            .id(("reading-ease-col", i))
                             .w(col_w)
                             .flex_none()
                             .flex()
                             .flex_col()
                             .items_end()
                             .child(div().text_color(c(theme::text())).child(e.to_string()))
-                            .child(div().text_size(px(10.5)).line_height(px(14.)).whitespace_nowrap().text_color(c(theme::muted())).child(band_label(e)))
+                            .child(
+                                div()
+                                    .id(("reading-ease-band", i))
+                                    .w_full()
+                                    .text_right()
+                                    .text_size(px(10.5))
+                                    .line_height(px(14.))
+                                    .text_color(c(theme::muted()))
+                                    .child(band_label(e))
+                                    .test_support(),
+                            )
+                            .test_support()
                             .into_any_element(),
                     }))
                     .tooltip(|_, cx| cx.new(|_| crate::workspace::Tip::new(tr!("higher is easier · 0–100"), None)).into())
@@ -167,7 +187,7 @@ impl Workspace {
         let panel = div()
             .id("count")
             .occlude()
-            .min_w(px(if heads { 188. + 74. * cols.len() as f32 } else { 310. }))
+            .min_w(px(if heads { 196. + (col_w_px + col_gap) * cols.len() as f32 } else { 310. }))
             .p(px(14.))
             .pt(px(10.))
             .rounded(px(8.))
