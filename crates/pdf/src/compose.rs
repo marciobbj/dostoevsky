@@ -2,7 +2,7 @@
 //! its runs. Plain decisions with no fonts in them, so TextKit on the Mac and [`crate`]'s own
 //! engine elsewhere lay out the same paragraphs.
 
-use export::{Block, Inline, Options, Run};
+use export::{Block, ChapterOpening, Inline, Options, Run};
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct ParaLook {
@@ -72,35 +72,59 @@ pub fn compose(blocks: &[Block], o: &Options) -> Vec<Para> {
     let mut out = Vec::new();
     let mut after_heading = true;
     walk(blocks, o, base, body, 0, &mut after_heading, &mut out);
-    if book && o.small_caps_opening {
+    if book && o.chapter_opening.is_on() {
         if let Some(p) = out.iter_mut().find(|p| p.pieces.iter().any(|(_, r)| !r.heading)) {
-            small_caps_opening(p, size);
+            apply_chapter_opening(p, size, o.chapter_opening);
         }
     }
     out
 }
 
-fn small_caps_opening(p: &mut Para, size: f64) {
-    let Some(first) = p.pieces.iter().position(|(t, _)| !t.trim().is_empty()) else { return };
-    let (text, look) = p.pieces[first].clone();
-    let mut words = 0;
-    let mut cut = text.len();
-    for (i, c) in text.char_indices() {
-        if c.is_whitespace() && i > 0 && !text[..i].ends_with(char::is_whitespace) {
-            words += 1;
-            if words == 4 {
-                cut = i;
-                break;
+fn apply_chapter_opening(p: &mut Para, size: f64, opening: ChapterOpening) {
+    let mut out = Vec::with_capacity(p.pieces.len() + 2);
+    let mut need_cap = opening.has_first_letter();
+    let mut rem_words = opening.words().unwrap_or(0);
+    let mut in_word = false;
+    let mut word_has_alnum = false;
+    for (text, look) in std::mem::take(&mut p.pieces) {
+        let mut slice = text.as_str();
+        if need_cap {
+            if let Some((start, end)) = export::opening_letter_range(slice) {
+                let prefix = &slice[..start];
+                let letter = &slice[start..end];
+                slice = &slice[end..];
+                if !prefix.is_empty() {
+                    out.push((prefix.to_string(), look));
+                }
+                let cap = RunLook { size: size * 2.15, kern: size * 0.03, ..look };
+                out.push((letter.to_uppercase(), cap));
+                need_cap = false;
+                in_word = true;
+                word_has_alnum = true;
+            } else {
+                out.push((text, look));
+                continue;
             }
         }
+        if rem_words > 0 && !slice.is_empty() {
+            let caps = RunLook { size: size * 0.82, kern: size * 0.04, ..look };
+            match export::opening_words_cut(slice, &mut rem_words, &mut in_word, &mut word_has_alnum) {
+                Some(cut) => {
+                    let (head, tail) = slice.split_at(cut);
+                    if !head.is_empty() {
+                        out.push((head.to_uppercase(), caps));
+                    }
+                    if !tail.is_empty() {
+                        out.push((tail.to_string(), look));
+                    }
+                }
+                None => out.push((slice.to_uppercase(), caps)),
+            }
+        } else if !slice.is_empty() {
+            out.push((slice.to_string(), look));
+        }
     }
-    let (head, rest) = text.split_at(cut);
-    let caps = RunLook { size: size * 0.82, kern: size * 0.04, ..look };
-    let mut pieces = vec![(head.to_uppercase(), caps)];
-    if !rest.is_empty() {
-        pieces.push((rest.to_string(), look));
-    }
-    p.pieces.splice(first..=first, pieces);
+    p.pieces = out;
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -265,9 +289,32 @@ mod tests {
         assert!(page[2].look.after > 0., "spaced paragraphs");
 
         let mut plain_book = opts(Style::Book);
-        plain_book.small_caps_opening = false;
+        plain_book.chapter_opening = ChapterOpening::Off;
         let no_caps = compose(&blocks, &plain_book);
         assert_eq!(no_caps[1].pieces[0].0, "First para.", "small caps can be turned off");
+
+        let rich = export::ir::parse("# One\n\n— Não diga isso agora, disse ele.\n", &[]);
+        let mut cap_only = opts(Style::Book);
+        cap_only.chapter_opening = ChapterOpening::FirstLetter;
+        let cap_out = compose(&rich, &cap_only);
+        assert_eq!(cap_out[1].pieces[0].0, "— ");
+        assert_eq!(cap_out[1].pieces[1].0, "N");
+        assert!(cap_out[1].pieces[1].1.size > cap_out[1].pieces[2].1.size * 2.0);
+        assert_eq!(cap_out[1].pieces[2].0, "ão diga isso agora, disse ele.");
+
+        let mut two_words = opts(Style::Book);
+        two_words.chapter_opening = ChapterOpening::Words(2);
+        let two_out = compose(&rich, &two_words);
+        assert_eq!(two_out[1].pieces[0].0, "— NÃO DIGA");
+        assert_eq!(two_out[1].pieces[1].0, " isso agora, disse ele.");
+
+        let mut both = opts(Style::Book);
+        both.chapter_opening = ChapterOpening::DropCapWords(3);
+        let both_out = compose(&rich, &both);
+        assert_eq!(both_out[1].pieces[0].0, "— ");
+        assert_eq!(both_out[1].pieces[1].0, "N");
+        assert_eq!(both_out[1].pieces[2].0, "ÃO DIGA ISSO");
+        assert_eq!(both_out[1].pieces[3].0, " agora, disse ele.");
     }
 
     #[test]

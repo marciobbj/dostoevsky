@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use export::{FrontMatter, FrontPage, Paper, Style};
+use export::{ChapterOpening, FrontMatter, FrontPage, Paper, Style};
 use l10n::tr;
 use serde::{Deserialize, Serialize};
 
@@ -22,6 +22,8 @@ pub struct PageSetup {
     pub page_numbers: bool,
     pub file_titles: bool,
     pub small_caps_opening: bool,
+    pub opening_style: Option<String>,
+    pub opening_words: u8,
     pub title_page: bool,
     pub title: String,
     pub subtitle: String,
@@ -47,6 +49,8 @@ impl Default for PageSetup {
             page_numbers: true,
             file_titles: false,
             small_caps_opening: true,
+            opening_style: None,
+            opening_words: ChapterOpening::DEFAULT_WORDS,
             title_page: true,
             title: String::new(),
             subtitle: String::new(),
@@ -88,6 +92,22 @@ impl PageSetup {
 
     pub fn paper_enum(&self) -> Paper {
         Paper::from_key(&self.paper).unwrap_or(Paper::A5)
+    }
+
+    pub fn chapter_opening(&self) -> ChapterOpening {
+        match &self.opening_style {
+            Some(kind) => ChapterOpening::from_parts(kind, self.opening_words),
+            None if !self.small_caps_opening => ChapterOpening::Off,
+            None => ChapterOpening::Words(ChapterOpening::clamp_words(self.opening_words)),
+        }
+    }
+
+    pub fn set_chapter_opening(&mut self, opening: ChapterOpening) {
+        self.opening_style = Some(opening.kind_key().into());
+        self.small_caps_opening = opening.is_on();
+        if let Some(n) = opening.words() {
+            self.opening_words = n;
+        }
     }
 
     pub fn order(&self) -> Vec<FrontPage> {

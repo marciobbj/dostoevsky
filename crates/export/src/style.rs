@@ -230,6 +230,108 @@ pub enum ChapterTitles {
     FileNames,
 }
 
+/// How Book style sets the opening of each chapter's first paragraph.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChapterOpening {
+    /// Normal body text (no special opening styling).
+    Off,
+    /// Enlarged initial letter (raised cap) on the first character.
+    FirstLetter,
+    /// First `n` words (1..=12) set in small capitals.
+    Words(u8),
+    /// Enlarged initial letter followed by the rest of the first `n` words (1..=12) in small capitals.
+    DropCapWords(u8),
+}
+
+impl Default for ChapterOpening {
+    fn default() -> Self {
+        Self::Words(Self::DEFAULT_WORDS)
+    }
+}
+
+impl ChapterOpening {
+    pub const DEFAULT_WORDS: u8 = 4;
+    pub const MIN_WORDS: u8 = 1;
+    pub const MAX_WORDS: u8 = 12;
+
+    pub fn clamp_words(n: u8) -> u8 {
+        n.clamp(Self::MIN_WORDS, Self::MAX_WORDS)
+    }
+
+    pub fn kind_key(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::FirstLetter => "first-letter",
+            Self::Words(_) => "words",
+            Self::DropCapWords(_) => "both",
+        }
+    }
+
+    pub fn from_parts(kind: &str, words: u8) -> Self {
+        let n = Self::clamp_words(words);
+        match kind {
+            "off" => Self::Off,
+            "first-letter" => Self::FirstLetter,
+            "both" => Self::DropCapWords(n),
+            _ => Self::Words(n),
+        }
+    }
+
+    pub fn words(self) -> Option<u8> {
+        match self {
+            Self::Words(n) | Self::DropCapWords(n) => Some(Self::clamp_words(n)),
+            Self::Off | Self::FirstLetter => None,
+        }
+    }
+
+    pub fn has_first_letter(self) -> bool {
+        matches!(self, Self::FirstLetter | Self::DropCapWords(_))
+    }
+
+    pub fn is_on(self) -> bool {
+        !matches!(self, Self::Off)
+    }
+}
+
+/// Byte range of the first alphanumeric character in `text`, for raised-initial chapter openings.
+pub fn opening_letter_range(text: &str) -> Option<(usize, usize)> {
+    for (i, c) in text.char_indices() {
+        if c.is_alphanumeric() {
+            return Some((i, i + c.len_utf8()));
+        }
+    }
+    None
+}
+
+/// Finds the byte index where `remaining_words` alphanumeric words end inside `text`, carrying
+/// word state across consecutive inline runs. Returns `None` if the whole slice belongs to the
+/// opening span.
+pub fn opening_words_cut(text: &str, remaining_words: &mut u8, in_word: &mut bool, word_has_alnum: &mut bool) -> Option<usize> {
+    if *remaining_words == 0 {
+        return Some(0);
+    }
+    for (i, c) in text.char_indices() {
+        if c.is_whitespace() {
+            if *in_word {
+                *in_word = false;
+                if *word_has_alnum {
+                    *word_has_alnum = false;
+                    *remaining_words = remaining_words.saturating_sub(1);
+                    if *remaining_words == 0 {
+                        return Some(i);
+                    }
+                }
+            }
+        } else {
+            *in_word = true;
+            if c.is_alphanumeric() {
+                *word_has_alnum = true;
+            }
+        }
+    }
+    None
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Options {
     pub style: Style,
@@ -249,8 +351,8 @@ pub struct Options {
     pub cover: Option<(Vec<u8>, String)>,
     /// Book front-matter pages (subtitle, byline, dedication, epigraph, PDF table of contents).
     pub front: FrontMatter,
-    /// Book style: set the chapter's opening words/line in small capitals.
-    pub small_caps_opening: bool,
+    /// Book style: how the chapter's opening paragraph is set.
+    pub chapter_opening: ChapterOpening,
 }
 
 impl Options {
@@ -268,7 +370,7 @@ impl Options {
             chapter_titles: ChapterTitles::Headings,
             cover: None,
             front: FrontMatter::default(),
-            small_caps_opening: true,
+            chapter_opening: ChapterOpening::default(),
         }
     }
 }

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use export::{Book, Chapter, ChapterTitles, FrontPage, Options, Paper, Paragraphs, Style, Text};
+use export::{Book, Chapter, ChapterOpening, ChapterTitles, FrontPage, Options, Paper, Paragraphs, Style, Text};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use l10n::{tr, trc, trn};
@@ -162,6 +162,39 @@ impl TextMemo {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpeningKind {
+    Off,
+    FirstLetter,
+    Words,
+    Both,
+}
+
+impl OpeningKind {
+    fn from_opening(o: ChapterOpening) -> Self {
+        match o {
+            ChapterOpening::Off => Self::Off,
+            ChapterOpening::FirstLetter => Self::FirstLetter,
+            ChapterOpening::Words(_) => Self::Words,
+            ChapterOpening::DropCapWords(_) => Self::Both,
+        }
+    }
+
+    fn to_opening(self, words: u8) -> ChapterOpening {
+        let n = ChapterOpening::clamp_words(words);
+        match self {
+            Self::Off => ChapterOpening::Off,
+            Self::FirstLetter => ChapterOpening::FirstLetter,
+            Self::Words => ChapterOpening::Words(n),
+            Self::Both => ChapterOpening::DropCapWords(n),
+        }
+    }
+
+    fn uses_words(self) -> bool {
+        matches!(self, Self::Words | Self::Both)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct Memory {
@@ -172,6 +205,8 @@ struct Memory {
     title_page: Option<bool>,
     page_numbers: Option<bool>,
     small_caps_opening: Option<bool>,
+    opening_style: Option<String>,
+    opening_words: Option<u8>,
     comments: bool,
     my_comments: bool,
     contents: Option<bool>,
@@ -269,7 +304,8 @@ pub struct ExportForm {
     pub paper: Paper,
     pub title_page: bool,
     pub page_numbers: bool,
-    pub small_caps_opening: bool,
+    pub opening_kind: OpeningKind,
+    pub opening_words: u8,
     pub comments: bool,
     pub my_comments: bool,
     pub contents: bool,
@@ -335,12 +371,17 @@ impl ExportForm {
         }
     }
 
+    pub fn chapter_opening(&self) -> ChapterOpening {
+        self.opening_kind.to_opening(self.opening_words)
+    }
+
     fn sync_setup_from_form(&mut self) {
         self.setup.style = self.style.key().into();
         self.setup.paper = self.paper.key().into();
         self.setup.whole_book = self.whole_book;
         self.setup.page_numbers = self.page_numbers;
-        self.setup.small_caps_opening = self.small_caps_opening;
+        self.setup.opening_words = ChapterOpening::clamp_words(self.opening_words);
+        self.setup.set_chapter_opening(self.chapter_opening());
         self.setup.file_titles = self.file_titles;
         self.setup.title_page = self.title_page;
         self.front = self.setup.to_front_matter();
@@ -557,7 +598,19 @@ impl Workspace {
             };
         let title_page = memory.title_page.unwrap_or(if has_pages_file { setup.title_page } else { style == Style::Manuscript });
         let page_numbers = memory.page_numbers.unwrap_or(if has_pages_file { setup.page_numbers } else { true });
-        let small_caps_opening = memory.small_caps_opening.unwrap_or(if has_pages_file { setup.small_caps_opening } else { true });
+        let opening_words = ChapterOpening::clamp_words(
+            memory.opening_words.unwrap_or(if has_pages_file { setup.opening_words } else { ChapterOpening::DEFAULT_WORDS }),
+        );
+        let chapter_opening = if let Some(kind) = &memory.opening_style {
+            ChapterOpening::from_parts(kind, opening_words)
+        } else if let Some(on) = memory.small_caps_opening {
+            if on { ChapterOpening::Words(opening_words) } else { ChapterOpening::Off }
+        } else if has_pages_file {
+            setup.chapter_opening()
+        } else {
+            ChapterOpening::Words(opening_words)
+        };
+        let opening_kind = OpeningKind::from_opening(chapter_opening);
         let file_titles = if !first { memory.file_titles } else if has_pages_file { setup.file_titles } else { false };
 
         setup.style = style.key().into();
@@ -565,7 +618,8 @@ impl Workspace {
         setup.whole_book = whole_book;
         setup.title_page = title_page;
         setup.page_numbers = page_numbers;
-        setup.small_caps_opening = small_caps_opening;
+        setup.opening_words = opening_words;
+        setup.set_chapter_opening(chapter_opening);
         setup.file_titles = file_titles;
         setup.title = title.clone();
         setup.author = author.clone();
@@ -627,7 +681,8 @@ impl Workspace {
             paper,
             title_page,
             page_numbers,
-            small_caps_opening,
+            opening_kind,
+            opening_words,
             comments: memory.comments,
             my_comments: memory.my_comments,
             contents: memory.contents.unwrap_or(true),
@@ -784,7 +839,7 @@ impl Workspace {
         let mut o = Options::new(f.style, f.text.clone(), f.paper);
         o.title_page = f.title_page;
         o.page_numbers = f.page_numbers;
-        o.small_caps_opening = f.small_caps_opening;
+        o.chapter_opening = f.chapter_opening();
         o.comments = f.comments && f.format == Format::Word;
         o.my_comments = f.my_comments && f.format == Format::Word;
         o.comment_author = user_name();
@@ -1050,7 +1105,10 @@ impl Workspace {
         m.whole_book = f.whole_book;
         m.title_page = Some(f.title_page);
         m.page_numbers = Some(f.page_numbers);
-        m.small_caps_opening = Some(f.small_caps_opening);
+        let opening = f.opening_kind.to_opening(f.opening_words);
+        m.small_caps_opening = Some(opening.is_on());
+        m.opening_style = Some(opening.kind_key().into());
+        m.opening_words = Some(ChapterOpening::clamp_words(f.opening_words));
         m.comments = f.comments;
         m.my_comments = f.my_comments;
         m.contents = Some(f.contents);
@@ -1477,6 +1535,9 @@ impl Workspace {
         let expanded = f.expanded;
         let paper = f.paper;
         let style = f.style;
+        let opening_kind = f.opening_kind;
+        let opening_words = f.opening_words;
+        let ws = cx.entity().downgrade();
         let manuscript = style == Style::Manuscript;
         let title_f = f.title.clone();
         let subtitle_f = f.subtitle.clone();
@@ -1596,26 +1657,16 @@ impl Workspace {
                                     ),
                             )
                             .when(style == Style::Book, |d| {
-                                d.child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .justify_between()
-                                        .child(div().text_size(px(12.)).text_color(c(theme::text_2())).child(tr!("Small caps opening")))
-                                        .child(
-                                            mini_toggle("pages-small-caps-toggle", setup.small_caps_opening, tr!("Small caps opening"))
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.change_export(
-                                                        |f, _| {
-                                                            f.small_caps_opening = !f.small_caps_opening;
-                                                            f.pages_dirty = true;
-                                                        },
-                                                        cx,
-                                                    );
-                                                }))
-                                                .test_support(),
-                                        ),
-                                )
+                                d.child(opening_controls(
+                                    "pages-opening",
+                                    "pages-opening-minus",
+                                    "pages-opening-plus",
+                                    "pages-opening-count",
+                                    opening_kind,
+                                    opening_words,
+                                    ws.clone(),
+                                    false,
+                                ))
                             }),
                     ),
             )
@@ -1880,10 +1931,16 @@ impl Workspace {
             }));
         }
         if f.style == Style::Book && matches!(fmt, Format::Pdf | Format::Epub | Format::Html) {
-            rows.push(toggle_row("export-small-caps", tr!("Small caps opening"), f.small_caps_opening, |f, v| {
-                f.small_caps_opening = v;
-                f.pages_dirty = true;
-            }));
+            rows.push(opening_controls(
+                "export-opening",
+                "export-opening-minus",
+                "export-opening-plus",
+                "export-opening-count",
+                f.opening_kind,
+                f.opening_words,
+                ws.clone(),
+                true,
+            ));
         }
         if fmt == Format::Word {
             let ws2 = ws.clone();
@@ -2696,6 +2753,7 @@ fn seg_in<T: std::marker::Copy + PartialEq + 'static>(id: &'static str, options:
             .px_1p5()
             .map(|d| if wide { d.flex_1().flex().justify_center().py_1() } else { d.py_0p5() })
             .text_size(px(11.5))
+            .whitespace_nowrap()
             .cursor_pointer()
             .when(i > 0, |d| d.border_l_1().border_color(c(theme::line())))
             .when(on, |d| d.bg(ca(theme::accent(), 0.22)).text_color(c(theme::text())))
@@ -2707,6 +2765,139 @@ fn seg_in<T: std::marker::Copy + PartialEq + 'static>(id: &'static str, options:
             .child(name)
             .test_support()
     }))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn opening_controls(
+    seg_id: &'static str,
+    minus_id: &'static str,
+    plus_id: &'static str,
+    count_id: &'static str,
+    kind: OpeningKind,
+    words: u8,
+    ws: WeakEntity<Workspace>,
+    bordered: bool,
+) -> AnyElement {
+    let words = ChapterOpening::clamp_words(words);
+    let can_dec = words > ChapterOpening::MIN_WORDS;
+    let can_inc = words < ChapterOpening::MAX_WORDS;
+    let ws_seg = ws.clone();
+    let ws_dec = ws.clone();
+    let ws_inc = ws;
+
+    let step_btn = |id: &'static str, glyph: &'static str, label: &'static str, enabled: bool| {
+        div()
+            .id(id)
+            .role(Role::Button)
+            .aria_label(label)
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(px(24.))
+            .h(px(22.))
+            .rounded(px(4.))
+            .border_1()
+            .border_color(c(theme::line()))
+            .bg(c(theme::bg()))
+            .text_size(px(12.5))
+            .text_color(if enabled { c(theme::text_2()) } else { c(theme::faint()) })
+            .when(enabled, |d| d.cursor_pointer().hover(|d| d.bg(ca(theme::accent(), 0.14)).text_color(c(theme::text()))))
+            .child(glyph)
+    };
+
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .when(bordered, |d| d.py(px(5.)).border_b_1().border_color(c(theme::line())))
+        .child(
+            div()
+                .text_size(px(if bordered { 12.5 } else { 12. }))
+                .text_color(c(if bordered { theme::text() } else { theme::text_2() }))
+                .child(tr!("Chapter opening")),
+        )
+        .child(seg_wide(
+            seg_id,
+            vec![
+                (OpeningKind::Off, trc!("opening", "None").to_string()),
+                (OpeningKind::FirstLetter, tr!("1st letter").to_string()),
+                (OpeningKind::Words, tr!("Words").to_string()),
+                (OpeningKind::Both, tr!("Both").to_string()),
+            ],
+            kind,
+            move |v, cx| {
+                let _ = ws_seg.update(cx, |this, cx| {
+                    this.change_export(
+                        |f, _| {
+                            f.opening_kind = v;
+                            f.pages_dirty = true;
+                        },
+                        cx,
+                    )
+                });
+            },
+        ))
+        .when(kind.uses_words(), |d| {
+            d.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(div().text_size(px(11.5)).text_color(c(theme::muted())).child(tr!("Small caps words")))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .child(
+                                step_btn(minus_id, "−", tr!("Fewer words"), can_dec)
+                                    .when(can_dec, |d| {
+                                        d.on_click(move |_, _, cx| {
+                                            let _ = ws_dec.update(cx, |this, cx| {
+                                                this.change_export(
+                                                    |f, _| {
+                                                        f.opening_words = ChapterOpening::clamp_words(f.opening_words.saturating_sub(1));
+                                                        f.pages_dirty = true;
+                                                    },
+                                                    cx,
+                                                )
+                                            });
+                                        })
+                                    })
+                                    .test_support(),
+                            )
+                            .child(
+                                div()
+                                    .id(count_id)
+                                    .min_w(px(24.))
+                                    .flex()
+                                    .justify_center()
+                                    .text_size(px(12.))
+                                    .text_color(c(theme::text()))
+                                    .child(words.to_string())
+                                    .test_support(),
+                            )
+                            .child(
+                                step_btn(plus_id, "+", tr!("More words"), can_inc)
+                                    .when(can_inc, |d| {
+                                        d.on_click(move |_, _, cx| {
+                                            let _ = ws_inc.update(cx, |this, cx| {
+                                                this.change_export(
+                                                    |f, _| {
+                                                        f.opening_words = ChapterOpening::clamp_words(f.opening_words.saturating_add(1));
+                                                        f.pages_dirty = true;
+                                                    },
+                                                    cx,
+                                                )
+                                            });
+                                        })
+                                    })
+                                    .test_support(),
+                            ),
+                    ),
+            )
+        })
+        .into_any_element()
 }
 
 fn seg2(id: &'static str, options: Vec<(bool, String, String, bool)>, current: bool, set: impl Fn(bool, &mut App) + 'static) -> impl IntoElement {

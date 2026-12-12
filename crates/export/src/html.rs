@@ -1,7 +1,7 @@
 //! The markup stays XHTML-clean (`<br/>`, escaped text): the ePub uses it as it is.
 
 use crate::ir::{Block, Inline, Run};
-use crate::style::{trim_num, Align, Options, Paragraphs, Style, Text};
+use crate::style::{opening_letter_range, opening_words_cut, trim_num, Align, ChapterOpening, Options, Paragraphs, Style, Text};
 use crate::{esc, Book, ChapterTitles};
 
 /// No styles: Mail, Docs and the like set their own type.
@@ -11,7 +11,7 @@ pub fn fragment(book: &Book, titles: ChapterTitles) -> String {
         if let Some(p) = &c.part {
             out.push_str(&format!("<h1>{}</h1>\n", esc(p.trim())));
         }
-        blocks(&c.blocks, false, &mut out);
+        blocks(&c.blocks, false, ChapterOpening::Off, &mut out);
     }
     out
 }
@@ -27,7 +27,7 @@ pub fn page(book: &Book, o: &Options) -> String {
         out.push_str(&format!("<meta name=\"author\" content=\"{}\"/>\n", esc(book.author.trim())));
     }
     out.push_str("<style>\n");
-    out.push_str(&css(&o.text, o.style, true, o.small_caps_opening));
+    out.push_str(&css(&o.text, o.style, true, o.chapter_opening));
     out.push_str("</style>\n</head>\n<body>\n<main>\n");
     if o.title_page && !book.title.trim().is_empty() {
         out.push_str(&format!("<header class=\"title\"><h1>{}</h1>", esc(book.title.trim())));
@@ -41,7 +41,7 @@ pub fn page(book: &Book, o: &Options) -> String {
         if let Some(p) = &c.part {
             out.push_str(&format!("<h1 class=\"part\">{}</h1>\n", esc(p.trim())));
         }
-        blocks(&c.blocks, o.style == Style::Book, &mut out);
+        blocks(&c.blocks, o.style == Style::Book, o.chapter_opening, &mut out);
         out.push_str("</section>\n");
     }
     out.push_str("</main>\n</body>\n</html>\n");
@@ -60,7 +60,7 @@ pub fn font_stack(font: &str) -> String {
 
 /// `screen`: the font and a centred column for a browser; an ePub leaves the font, its size and
 /// the page to the reader.
-pub fn css(t: &Text, style: Style, screen: bool, small_caps: bool) -> String {
+pub fn css(t: &Text, style: Style, screen: bool, opening: ChapterOpening) -> String {
     let mut s = String::new();
     if screen {
         s.push_str(&format!(
@@ -93,16 +93,20 @@ pub fn css(t: &Text, style: Style, screen: bool, small_caps: bool) -> String {
     s.push_str("h1.part { text-align: center; font-size: 1em; letter-spacing: .3em; text-transform: uppercase; font-weight: normal; margin: 3em 0 .5em; }\n");
     if style == Style::Book {
         s.push_str("section > h1, section > h2 { text-align: center; font-weight: normal; font-style: italic; }\n");
-        if small_caps {
-            s.push_str(".first::first-line { font-variant: small-caps; letter-spacing: .03em; }\n");
+        if opening.has_first_letter() {
+            s.push_str(".opening-cap { font-size: 2.15em; line-height: 0.85; padding-right: .03em; }\n");
+        }
+        if opening.words().is_some() {
+            s.push_str(".opening-caps { font-variant: small-caps; letter-spacing: .03em; }\n");
         }
     }
     s
 }
 
 /// `book` marks a chapter's first paragraph after a heading for the opening.
-pub fn blocks(bs: &[Block], book: bool, out: &mut String) {
+pub fn blocks(bs: &[Block], book: bool, opening: ChapterOpening, out: &mut String) {
     let mut after_heading = false;
+    let mut opened = false;
     for b in bs {
         match b {
             Block::Heading { level, inlines: i } => {
@@ -115,12 +119,17 @@ pub fn blocks(bs: &[Block], book: bool, out: &mut String) {
             }
             Block::Paragraph(i) => {
                 out.push_str(if book && after_heading { "<p class=\"first\">" } else { "<p>" });
-                inlines(i, out);
+                if book && opening.is_on() && !opened {
+                    opened = true;
+                    inlines_with_opening(i, opening, out);
+                } else {
+                    inlines(i, out);
+                }
                 out.push_str("</p>\n");
             }
             Block::Quote(inner) => {
                 out.push_str("<blockquote>\n");
-                blocks(inner, false, out);
+                blocks(inner, false, ChapterOpening::Off, out);
                 out.push_str("</blockquote>\n");
             }
             Block::List { start, items } => {
@@ -135,7 +144,7 @@ pub fn blocks(bs: &[Block], book: bool, out: &mut String) {
                         inlines(i, out);
                     } else {
                         out.push('\n');
-                        blocks(item, false, out);
+                        blocks(item, false, ChapterOpening::Off, out);
                     }
                     out.push_str("</li>\n");
                 }
@@ -158,7 +167,92 @@ pub fn inlines(is: &[Inline], out: &mut String) {
     }
 }
 
+fn inlines_with_opening(is: &[Inline], opening: ChapterOpening, out: &mut String) {
+    let mut need_cap = opening.has_first_letter();
+    let mut rem_words = opening.words().unwrap_or(0);
+    let mut in_word = false;
+    let mut word_has_alnum = false;
+    let mut in_caps_span = false;
+    for i in is {
+        match i {
+            Inline::Break => {
+                if in_caps_span {
+                    out.push_str("</span>");
+                    in_caps_span = false;
+                }
+                need_cap = false;
+                rem_words = 0;
+                out.push_str("<br/>");
+            }
+            Inline::NoteStart(_) | Inline::NoteEnd(_) => {}
+            Inline::Run(r) => {
+                let mut slice = r.text.as_str();
+                if need_cap {
+                    if let Some((start, end)) = opening_letter_range(slice) {
+                        let prefix = &slice[..start];
+                        let letter = &slice[start..end];
+                        slice = &slice[end..];
+                        if !prefix.is_empty() {
+                            run_slice(r, prefix, out);
+                        }
+                        out.push_str("<span class=\"opening-cap\">");
+                        run_slice(r, letter, out);
+                        out.push_str("</span>");
+                        need_cap = false;
+                        in_word = true;
+                        word_has_alnum = true;
+                    } else {
+                        run_slice(r, slice, out);
+                        continue;
+                    }
+                }
+                if rem_words > 0 && !slice.is_empty() {
+                    match opening_words_cut(slice, &mut rem_words, &mut in_word, &mut word_has_alnum) {
+                        Some(cut) => {
+                            let (head, tail) = slice.split_at(cut);
+                            if !head.is_empty() {
+                                if !in_caps_span {
+                                    out.push_str("<span class=\"opening-caps\">");
+                                    in_caps_span = true;
+                                }
+                                run_slice(r, head, out);
+                            }
+                            if in_caps_span {
+                                out.push_str("</span>");
+                                in_caps_span = false;
+                            }
+                            if !tail.is_empty() {
+                                run_slice(r, tail, out);
+                            }
+                        }
+                        None => {
+                            if !in_caps_span {
+                                out.push_str("<span class=\"opening-caps\">");
+                                in_caps_span = true;
+                            }
+                            run_slice(r, slice, out);
+                        }
+                    }
+                } else if !slice.is_empty() {
+                    if in_caps_span {
+                        out.push_str("</span>");
+                        in_caps_span = false;
+                    }
+                    run_slice(r, slice, out);
+                }
+            }
+        }
+    }
+    if in_caps_span {
+        out.push_str("</span>");
+    }
+}
+
 fn run(r: &Run, out: &mut String) {
+    run_slice(r, &r.text, out);
+}
+
+fn run_slice(r: &Run, text: &str, out: &mut String) {
     let mut open = Vec::new();
     if let Some(l) = &r.link {
         out.push_str(&format!("<a href=\"{}\">", esc(l)));
@@ -170,7 +264,7 @@ fn run(r: &Run, out: &mut String) {
             open.push(c);
         }
     }
-    out.push_str(&esc(&r.text));
+    out.push_str(&esc(text));
     for c in open.into_iter().rev() {
         out.push_str(c);
     }
@@ -197,8 +291,33 @@ mod tests {
         assert!(h.contains("<html lang=\"ru\">"));
         assert!(h.contains("\"Iowan Old Style\", Georgia, serif"));
         assert!(h.contains("text-align: justify; hyphens: auto"));
-        assert!(h.contains("<p class=\"first\">Text.</p>"));
+        assert!(h.contains("<p class=\"first\"><span class=\"opening-caps\">Text.</span></p>"));
         assert!(h.contains("<title>Crime</title>"));
+    }
+
+    #[test]
+    fn book_chapter_opening_modes_render_cleanly() {
+        let b = Book::page("Book", "A.", "# One\n\nEste projeto de demonstração reúne recursos.\n".into());
+
+        let mut o = Options::new(Style::Book, Text::book(Paper::A5), Paper::A5);
+        o.chapter_opening = ChapterOpening::Off;
+        let off = page(&b, &o);
+        assert!(off.contains("<p class=\"first\">Este projeto de demonstração reúne recursos.</p>"));
+        assert!(!off.contains("opening-cap"));
+
+        o.chapter_opening = ChapterOpening::FirstLetter;
+        let cap = page(&b, &o);
+        assert!(cap.contains("<p class=\"first\"><span class=\"opening-cap\">E</span>ste projeto de demonstração reúne recursos.</p>"));
+        assert!(cap.contains(".opening-cap"));
+        assert!(!cap.contains(".opening-caps"));
+
+        o.chapter_opening = ChapterOpening::Words(2);
+        let words = page(&b, &o);
+        assert!(words.contains("<p class=\"first\"><span class=\"opening-caps\">Este projeto</span> de demonstração reúne recursos.</p>"));
+
+        o.chapter_opening = ChapterOpening::DropCapWords(3);
+        let both = page(&b, &o);
+        assert!(both.contains("<p class=\"first\"><span class=\"opening-cap\">E</span><span class=\"opening-caps\">ste projeto de</span> demonstração reúne recursos.</p>"));
     }
 
     #[test]

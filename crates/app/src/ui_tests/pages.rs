@@ -1,6 +1,6 @@
-use export::{FrontPage, Paper};
+use export::{ChapterOpening, FrontPage, Paper};
 
-use crate::export_ui::{ExportTab, ViewMode};
+use crate::export_ui::{ExportTab, OpeningKind, ViewMode};
 use crate::sheets::Sheet;
 use crate::ui_tests::Ui;
 
@@ -79,4 +79,42 @@ fn grid_scroll_area_stays_strictly_above_bottom_bar() {
     let bar = ui.element(("pages-view-mode", 0usize)).bounds();
     assert!(grid.bottom() <= canvas.bottom(), "grid {grid:?} must not overflow canvas {canvas:?}");
     assert!(canvas.bottom() <= bar.top(), "canvas {canvas:?} must stay above bottom bar {bar:?}");
+}
+
+#[test]
+fn chapter_opening_modes_and_word_count_persist() {
+    let mut ui = Ui::open_sized("# Chapter One\n\nEste projeto de demonstração reúne os principais recursos do editor.\n", 1180., 960.);
+    ui.keys("cmd-shift-e");
+    assert_eq!(ui.sheet(), Some("export"));
+    assert!(!ui.has_element("export-opening-count"), "hidden in Page style");
+
+    // Switch to Book style (index 2 in Pdf styles: Page, Manuscript, Book).
+    ui.click_id(("export-style", 2usize));
+    assert_eq!(ui.export_form(|f| f.chapter_opening()), Some(ChapterOpening::Words(4)));
+    assert!(ui.has_element("export-opening-count"));
+
+    // Step word count up to 6 and verify.
+    ui.click_id("export-opening-plus");
+    ui.click_id("export-opening-plus");
+    assert_eq!(ui.export_form(|f| f.chapter_opening()), Some(ChapterOpening::Words(6)));
+
+    // Switch to First letter only: word count stepper hides, word count is remembered.
+    ui.click_id(("export-opening", 1usize));
+    assert_eq!(ui.export_form(|f| (f.opening_kind, f.chapter_opening())), Some((OpeningKind::FirstLetter, ChapterOpening::FirstLetter)));
+    assert!(!ui.has_element("export-opening-count"));
+
+    // Switch to Both: stepper reappears with the remembered 6 words.
+    ui.click_id(("export-opening", 3usize));
+    assert_eq!(ui.export_form(|f| f.chapter_opening()), Some(ChapterOpening::DropCapWords(6)));
+    assert!(ui.has_element("export-opening-count"));
+
+    // Switch to Pages tab and step down to 5.
+    ui.click_id(("export-tab", 1usize));
+    ui.click_id("pages-opening-minus");
+    assert_eq!(ui.export_form(|f| f.chapter_opening()), Some(ChapterOpening::DropCapWords(5)));
+
+    // Close and reopen: persisted in PageSetup.
+    ui.click_id("export-close");
+    ui.click_id("export-button");
+    assert_eq!(ui.export_form(|f| f.chapter_opening()), Some(ChapterOpening::DropCapWords(5)));
 }
