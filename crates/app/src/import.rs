@@ -1,7 +1,7 @@
 //! Multi-format document & book importer (no UI):
-//! converts `.docx`, `.odt`, `.epub`, `.html`, `.rtf`, `.md`, `.txt` natively in pure Rust,
-//! plus `.doc` via LibreOffice (`soffice`) when available and `.pdf` plain-text rescue via
-//! `pdftotext`, into a structured Dostoevsky Book project or single Markdown document.
+//! converts `.docx`, `.odt`, `.epub`, `.html`, `.rtf`, `.pdf`, `.md`, and `.txt` natively in pure
+//! Rust, plus `.doc` via LibreOffice (`soffice`) when available, into a structured Dostoevsky Book
+//! project or single Markdown document.
 
 use std::collections::HashMap;
 use std::fs;
@@ -231,7 +231,21 @@ fn decode_text(bytes: &[u8]) -> String {
 
 /// Converts a legacy `.doc` via LibreOffice headless into a temporary `.docx`.
 fn load_legacy_doc(path: &Path) -> Result<ImportedDoc, String> {
-    let bin = ["soffice", "libreoffice"].into_iter().find(|cmd| Command::new(cmd).arg("--version").output().is_ok());
+    #[cfg_attr(not(any(windows, target_os = "macos")), allow(unused_mut))]
+    let mut candidates: Vec<PathBuf> = vec![PathBuf::from("soffice"), PathBuf::from("libreoffice")];
+    #[cfg(windows)]
+    {
+        for var in ["PROGRAMFILES", "PROGRAMFILES(X86)"] {
+            if let Ok(dir) = std::env::var(var) {
+                candidates.push(PathBuf::from(dir).join("LibreOffice").join("program").join("soffice.exe"));
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        candidates.push(PathBuf::from("/Applications/LibreOffice.app/Contents/MacOS/soffice"));
+    }
+    let bin = candidates.into_iter().find(|cmd| Command::new(cmd).arg("--version").output().is_ok());
     let Some(cmd) = bin else {
         return Err(tr!("Legacy .doc files require LibreOffice installed, or save the file as .docx first.").to_string());
     };
@@ -254,19 +268,50 @@ fn load_legacy_doc(path: &Path) -> Result<ImportedDoc, String> {
     res
 }
 
-/// Extracts text from a `.pdf` using `pdftotext` and cleans up line wraps & hyphenation.
-fn load_pdf(path: &Path) -> Result<ImportedDoc, String> {
-    let output = Command::new("pdftotext").arg(path).arg("-").output().map_err(|_| {
-        tr!("PDF import requires pdftotext (Poppler) installed, or export the file as .docx or .epub.").to_string()
-    })?;
-    if !output.status.success() {
-        return Err(tr!("Couldn’t read text from this PDF.").to_string());
+fn extract_pdf_native(bytes: &[u8]) -> Result<String, String> {
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pdf_extract::extract_text_from_mem_by_pages(bytes)));
+    match res {
+        Ok(Ok(pages)) => Ok(pages.join("\u{0c}")),
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(_) => Err("pdf parser failed".into()),
     }
-    let raw = String::from_utf8_lossy(&output.stdout).into_owned();
-    let cleaned = clean_pdf_text(&raw);
+}
+
+fn build_pdf_doc(raw: &str) -> Result<ImportedDoc, String> {
+    let cleaned = clean_pdf_text(raw);
+    if cleaned.trim().is_empty() {
+        return Err(tr!("This PDF has no selectable text — it may contain scanned images.").to_string());
+    }
     let mut doc = parse_plain_text(&cleaned);
     doc.warning = Some(tr!("PDF files contain positioned text without chapter structure — review headings and line breaks after importing.").to_string());
     Ok(doc)
+}
+
+/// Parses a `.pdf` natively in pure Rust (no external Poppler / `pdftotext` required).
+pub fn parse_pdf(bytes: &[u8]) -> Result<ImportedDoc, String> {
+    let raw = extract_pdf_native(bytes)
+        .map_err(|_| tr!("Couldn’t read text from this PDF. It may be corrupted or password-protected.").to_string())?;
+    build_pdf_doc(&raw)
+}
+
+/// Extracts text from a `.pdf` natively in pure Rust, falling back to `pdftotext` only if
+/// installed on the system and the built-in extractor cannot decode the file.
+fn load_pdf(path: &Path) -> Result<ImportedDoc, String> {
+    let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    match parse_pdf(&bytes) {
+        Ok(doc) => Ok(doc),
+        Err(native_err) => {
+            if let Ok(output) = Command::new("pdftotext").arg(path).arg("-").output() {
+                if output.status.success() {
+                    let raw = String::from_utf8_lossy(&output.stdout);
+                    if let Ok(doc) = build_pdf_doc(&raw) {
+                        return Ok(doc);
+                    }
+                }
+            }
+            Err(native_err)
+        }
+    }
 }
 
 fn clean_pdf_text(raw: &str) -> String {
@@ -2138,5 +2183,32 @@ mod tests {
         std::fs::write(&p, "hello").unwrap();
         assert!(load_path(&p).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parses_real_pdf_natively_without_external_tools() {
+        let mut book = export::Book::page(
+            "A Primeira Alvorada",
+            "Autor",
+            "# Capítulo 1\n\nEste projeto de demonstração reúne os principais recursos do editor.\n\nSegundo parágrafo com acentuação.\n".into(),
+        );
+        book.chapters.push(export::Chapter {
+            markdown: "# Capítulo 2\n\nNa margem leste a bruma subia devagar.\n".into(),
+            ..Default::default()
+        });
+        let mut opts = export::Options::new(export::Style::Book, export::Text::book(export::Paper::A5), export::Paper::A5);
+        opts.chapter_opening = export::ChapterOpening::Off;
+        let rendered = ::pdf::render(&book, &opts, &::pdf::Fonts::new(&crate::theme::FONT_FILES), &|_| Vec::new());
+
+        let doc = super::parse_pdf(&rendered.bytes).expect("native PDF extraction");
+        assert!(doc.warning.is_some());
+        let chapters = plan_chapters(&doc, SplitMode::Heading1, "PDF");
+        let all: String = chapters.iter().map(|c| c.markdown.as_str()).collect::<Vec<_>>().join("\n");
+        assert!(all.contains("Capítulo 1"), "{all}");
+        assert!(all.contains("demonstração"), "{all}");
+        assert!(all.contains("margem leste"), "{all}");
+
+        // Invalid PDF bytes fail cleanly without panicking.
+        assert!(super::parse_pdf(b"not a pdf file at all").is_err());
     }
 }

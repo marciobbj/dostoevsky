@@ -37,6 +37,8 @@ image = { version = "0.25", default-features = false }
 update = { path = "../update", optional = true }
 # Footer release check (updates.rs); the same ureq crates/ai already uses.
 ureq = { version = "3", default-features = false, features = ["rustls"] }
+# Built-in pure-Rust PDF text extraction for File -> Import (no external Poppler needed).
+pdf-extract = "0.12"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

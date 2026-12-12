@@ -413,6 +413,10 @@ impl Workspace {
         self.flash_status_for(msg, 2600, cx);
     }
 
+    pub(crate) fn flash_error(&mut self, msg: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.flash_status_for(msg, 7500, cx);
+    }
+
     /// Stays long enough to reach the Show in Finder link.
     pub(crate) fn flash_status_reveal(&mut self, msg: impl Into<SharedString>, path: PathBuf, cx: &mut Context<Self>) {
         self.flash_status_for(msg, 6000, cx);

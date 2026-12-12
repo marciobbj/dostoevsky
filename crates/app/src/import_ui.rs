@@ -86,7 +86,7 @@ impl Workspace {
             let parsed = cx.background_spawn(async move { import::load_path(&path) }).await;
             let _ = this.update_in(cx, |this, window, cx| match parsed {
                 Ok(doc) => this.open_import_sheet(doc, window, cx),
-                Err(msg) => this.flash_status(msg, cx),
+                Err(msg) => this.flash_error(msg, cx),
             });
         })
         .detach();
